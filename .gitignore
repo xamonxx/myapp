@@ -7,10 +7,12 @@ node_modules/
 .expo/
 dist/
 web-build/
+.codex-bundle-check/
 expo-env.d.ts
 
 # Native
 .kotlin/
+*.apk
 *.orig.*
 *.jks
 *.p8
