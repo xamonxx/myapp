@@ -101,25 +101,119 @@ const migrations = [
       CREATE INDEX IF NOT EXISTS idx_savings_contributions_goal ON savings_contributions(savings_goal_id);
     `,
   },
+  {
+    version: 2,
+    name: 'default_multi_accounts',
+    sql: `
+      UPDATE accounts
+      SET name = 'Cash', updated_at = datetime('now')
+      WHERE lower(name) = 'kas utama'
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(name) = 'cash');
+
+      INSERT INTO accounts (id, name, type, opening_balance, currency, is_archived, created_at, updated_at)
+      SELECT 'account-default-bca', 'BCA', 'BANK', 0, 'IDR', 0, datetime('now'), datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(name) = 'bca');
+
+      INSERT INTO accounts (id, name, type, opening_balance, currency, is_archived, created_at, updated_at)
+      SELECT 'account-default-dana', 'DANA', 'EWALLET', 0, 'IDR', 0, datetime('now'), datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(name) = 'dana');
+
+      INSERT INTO accounts (id, name, type, opening_balance, currency, is_archived, created_at, updated_at)
+      SELECT 'account-default-gopay', 'GoPay', 'EWALLET', 0, 'IDR', 0, datetime('now'), datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(replace(name, ' ', '')) = 'gopay');
+
+      INSERT INTO accounts (id, name, type, opening_balance, currency, is_archived, created_at, updated_at)
+      SELECT 'account-default-shopeepay', 'ShopeePay', 'EWALLET', 0, 'IDR', 0, datetime('now'), datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(replace(name, ' ', '')) IN ('shopeepay', 'shopepay'));
+
+      INSERT INTO accounts (id, name, type, opening_balance, currency, is_archived, created_at, updated_at)
+      SELECT 'account-default-livin', 'Livin Mandiri', 'BANK', 0, 'IDR', 0, datetime('now'), datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(replace(name, ' ', '')) IN ('livinmandiri', 'livin'));
+
+      INSERT INTO accounts (id, name, type, opening_balance, currency, is_archived, created_at, updated_at)
+      SELECT 'account-default-cash', 'Cash', 'CASH', 0, 'IDR', 0, datetime('now'), datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM accounts WHERE lower(name) = 'cash');
+
+      INSERT INTO settings (key, value, updated_at)
+      SELECT 'default_multi_accounts_seeded', 'true', datetime('now')
+      WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'onboarding_complete' AND value = 'true')
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'default_multi_accounts_seeded');
+    `,
+  },
+  {
+    version: 3,
+    name: 'external_transfers_and_recipients',
+    sql: `
+      CREATE TABLE IF NOT EXISTS transfer_recipients (
+        id TEXT PRIMARY KEY NOT NULL,
+        bank_name TEXT NOT NULL,
+        account_number TEXT NOT NULL,
+        account_holder TEXT NOT NULL,
+        is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0,1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(bank_name, account_number)
+      );
+      CREATE TABLE IF NOT EXISTS transfer_details (
+        transaction_id TEXT PRIMARY KEY NOT NULL REFERENCES transactions(id) ON DELETE RESTRICT,
+        recipient_id TEXT REFERENCES transfer_recipients(id) ON DELETE RESTRICT,
+        source_name TEXT NOT NULL,
+        bank_name TEXT NOT NULL,
+        account_number TEXT NOT NULL,
+        account_holder TEXT NOT NULL,
+        amount INTEGER NOT NULL CHECK(amount > 0),
+        fee INTEGER NOT NULL DEFAULT 0 CHECK(fee >= 0)
+      );
+    `,
+  },
 ] as const;
 
+/**
+ * Versi skema tertinggi yang dikenali build ini. Diturunkan dari daftar migrasi
+ * supaya validasi backup ikut naik sendiri saat migrasi baru ditambahkan —
+ * sebelumnya angkanya ditulis tangan dan sempat tertinggal, membuat backup yang
+ * baru diekspor ditolak saat hendak dipulihkan.
+ */
+export const LATEST_SCHEMA_VERSION = migrations[migrations.length - 1].version;
+
 export async function migrateDatabase(db: SQLiteDatabase) {
-  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  await db.execAsync('PRAGMA journal_mode = WAL;');
+  await db.execAsync('PRAGMA foreign_keys = ON;');
   await db.execAsync(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY NOT NULL,
     migration_name TEXT NOT NULL,
     applied_at TEXT NOT NULL
   );`);
-  const current = await db.getFirstAsync<{ version: number }>('SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations');
-  for (const migration of migrations.filter((item) => item.version > (current?.version ?? 0))) {
+  // Migration SQL is intentionally idempotent. Re-running it repairs databases
+  // left half-created by an interrupted first launch without deleting user data.
+  for (const migration of migrations) {
     await db.withExclusiveTransactionAsync(async (transaction) => {
       await transaction.execAsync(migration.sql);
       await transaction.runAsync(
-        'INSERT INTO schema_migrations (version, migration_name, applied_at) VALUES (?, ?, ?)',
+        `INSERT INTO schema_migrations (version, migration_name, applied_at) VALUES (?, ?, ?)
+         ON CONFLICT(version) DO NOTHING`,
         migration.version,
         migration.name,
         new Date().toISOString(),
       );
     });
+  }
+
+  const integrity = await db.getFirstAsync<{ quick_check: string }>('PRAGMA quick_check;');
+  if (integrity?.quick_check !== 'ok') {
+    throw new Error(`Database lokal rusak: ${integrity?.quick_check ?? 'hasil pemeriksaan tidak tersedia'}`);
   }
 }

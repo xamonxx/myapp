@@ -5,6 +5,7 @@ type AppState = {
   onboardingComplete: boolean;
   locked: boolean;
   hideAmounts: boolean;
+  privacySaving: boolean;
   revision: number;
   setInitialized: (value: boolean) => void;
   setOnboardingComplete: (value: boolean) => void;
@@ -19,6 +20,7 @@ export const useAppStore = create<AppState>((set) => ({
   onboardingComplete: false,
   locked: false,
   hideAmounts: false,
+  privacySaving: false,
   revision: 0,
   setInitialized: (initialized) => set({ initialized }),
   setOnboardingComplete: (onboardingComplete) => set({ onboardingComplete }),

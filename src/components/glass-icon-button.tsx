@@ -1,9 +1,25 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, type ColorValue } from 'react-native';
+import { View, type ColorValue } from 'react-native';
 
-import { iconSize, radius } from '@/theme';
-import { FunctionalGlass } from './functional-glass';
+import { colors, iconSize, radius } from '@/theme';
+import { PressableScale } from './pressable-scale';
 
-export function GlassIconButton({ icon, color, label, onPress }: { icon: keyof typeof MaterialCommunityIcons.glyphMap; color: ColorValue; label: string; onPress: () => void }) {
-  return <FunctionalGlass interactive style={{ width: 46, height: 46, borderRadius: radius.full }}><Pressable accessibilityLabel={label} accessibilityRole="button" hitSlop={6} onPress={onPress} style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.96 : 1 }], opacity: pressed ? 0.68 : 1 })}><MaterialCommunityIcons name={icon} size={iconSize.control} color={color} /></Pressable></FunctionalGlass>;
+export function GlassIconButton({ icon, color, label, onPress, disabled = false }: { icon: keyof typeof MaterialCommunityIcons.glyphMap; color: ColorValue; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <View style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.borderSubtle }}>
+      <PressableScale
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        scaleTo={0.9}
+        dimTo={0.66}
+        onPress={onPress}
+        containerStyle={{ flex: 1 }}
+        style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <MaterialCommunityIcons name={icon} size={iconSize.control} color={color} />
+      </PressableScale>
+    </View>
+  );
 }

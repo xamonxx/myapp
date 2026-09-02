@@ -1,7 +1,25 @@
 import { View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, radius, spacing } from '@/theme';
+import { useMetrics } from '@/theme/responsive';
+import { ScreenScaffold } from './screen-scaffold';
+
+function Shimmer({ width, height, radius: corner, delay }: { width: `${number}%`; height: number; radius: number; delay: number }) {
+  return <View style={{ width, height, borderRadius: corner, backgroundColor: colors.separator, marginTop: delay ? spacing.md : 0, opacity: 0.62 }} />;
+}
 
 export function LoadingSkeleton() {
-  return <View accessibilityLabel="Memuat" style={{ flex: 1, padding: spacing.lg, gap: spacing.xl, backgroundColor: colors.background }}><View style={{ width: '38%', height: 14, borderRadius: radius.xs, backgroundColor: colors.separator }} /><View style={{ width: '78%', height: 44, borderRadius: radius.sm, backgroundColor: colors.separator }} /><View style={{ width: '100%', height: 180, borderRadius: radius.xl, backgroundColor: colors.surface }} /><View style={{ width: '100%', height: 120, borderRadius: radius.xl, backgroundColor: colors.surface }} /></View>;
+  const metrics = useMetrics();
+  return (
+    <ScreenScaffold>
+      <SafeAreaView edges={['top']} accessibilityLabel="Memuat" style={{ flex: 1, padding: metrics.gutter, gap: spacing.lg }}>
+        <Shimmer width="38%" height={14} radius={radius.xs} delay={0} />
+        <Shimmer width="78%" height={40} radius={radius.sm} delay={1} />
+        <View style={{ height: spacing.sm }} />
+        <Shimmer width="100%" height={168} radius={metrics.cardRadius} delay={0} />
+        <Shimmer width="100%" height={120} radius={metrics.cardRadius} delay={1} />
+      </SafeAreaView>
+    </ScreenScaffold>
+  );
 }
