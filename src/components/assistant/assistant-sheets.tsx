@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
-import { Modal, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describeAgentAction } from '@/ai/agent-action-runner';
 import type { AgentAction, FinancialContextSnapshot, ReceiptExtractionResult } from '@/ai/types';
 import { AppIcon } from '@/components/app-icon';
 import { BottomSheet } from '@/components/bottom-sheet';
+import { GestureModal } from '@/components/gesture-modal';
 import {
   Alert,
   AlertDescription,
@@ -198,35 +199,36 @@ export function AssistantImagePreviewModal({ uri, onClose }: { uri: string | nul
   const tokens = useShadcnTokens();
 
   return (
-    <Modal visible={Boolean(uri)} transparent animationType="fade" onRequestClose={onClose}>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: 'rgba(6, 6, 8, 0.94)',
-          paddingTop: safeArea.top + 16,
-          paddingBottom: safeArea.bottom + 16,
-          paddingHorizontal: 16,
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
-      >
-        <Button
-          variant="secondary"
-          size="icon"
-          icon="close"
-          rounded
-          accessibilityLabel="Tutup preview foto"
-          onPress={onClose}
-          style={{ position: 'absolute', top: safeArea.top + 16, right: 16, zIndex: 2 }}
+    <GestureModal
+      visible={Boolean(uri)}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      rootStyle={{
+        backgroundColor: 'rgba(6, 6, 8, 0.94)',
+        paddingTop: safeArea.top + 16,
+        paddingBottom: safeArea.bottom + 16,
+        paddingHorizontal: 16,
+        justifyContent: 'center',
+        alignItems: 'center',
+      }}
+    >
+      <Button
+        variant="secondary"
+        size="icon"
+        icon="close"
+        rounded
+        accessibilityLabel="Tutup preview foto"
+        onPress={onClose}
+        containerStyle={{ position: 'absolute', top: safeArea.top + 16, right: 16, zIndex: 2 }}
+      />
+      {uri ? (
+        <Image
+          source={{ uri }}
+          contentFit="contain"
+          style={{ width: '100%', height: '80%', borderRadius: tokens.radius.lg }}
         />
-        {uri ? (
-          <Image
-            source={{ uri }}
-            contentFit="contain"
-            style={{ width: '100%', height: '80%', borderRadius: tokens.radius.lg }}
-          />
-        ) : null}
-      </View>
-    </Modal>
+      ) : null}
+    </GestureModal>
   );
 }

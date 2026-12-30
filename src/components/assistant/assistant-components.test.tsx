@@ -1,5 +1,6 @@
 import { createRef } from 'react';
-import { Text, TextInput } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Modal, Text, TextInput } from 'react-native';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AiProviderConfig, ChatMessage } from '@/ai/types';
@@ -7,6 +8,7 @@ import { PressableScale } from '@/components/pressable-scale';
 import {
   AssistantEmptyState,
   AssistantHeader,
+  AssistantImagePreviewModal,
   AssistantMessageRow,
   AssistantPromptComposer,
   confidenceLabel,
@@ -14,6 +16,8 @@ import {
   receiptDocumentLabel,
   receiptSummary,
 } from './index';
+
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 24, left: 0, right: 0 }) }));
 
 function findByLabel(tree: ReactTestRenderer, label: string): ReactTestInstance {
   const match = tree.root.findAllByType(PressableScale).find((node: ReactTestInstance) => node.props.accessibilityLabel === label);
@@ -33,6 +37,16 @@ const sampleConfig: AiProviderConfig = {
 describe('Assistant components (shadcn/ui)', () => {
   let tree: ReactTestRenderer;
   afterEach(() => act(() => tree?.unmount()));
+
+  it('menempatkan tombol tutup pratinjau dan area sentuh di dalam root modal', async () => {
+    const onClose = jest.fn();
+    act(() => { tree = renderer.create(<AssistantImagePreviewModal uri="file:///receipt.jpg" onClose={onClose} />); });
+    const root = tree.root.findByType(Modal).findByType(GestureHandlerRootView);
+    const close = root.findByType(PressableScale);
+    expect(close.props.containerStyle).toMatchObject({ position: 'absolute' });
+    await act(async () => { await close.props.onPress(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
   it('helper formatting berjalan deterministik', () => {
     expect(formatDuration(0)).toBe('00:00');

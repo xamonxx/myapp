@@ -1,7 +1,9 @@
-import { AccessibilityInfo, ScrollView, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { AccessibilityInfo, Modal, ScrollView, StyleSheet } from 'react-native';
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { showConfirm, showError, showToast, useFeedbackStore } from '@/stores/feedback-store';
 import { AppText } from './app-text';
+import { BottomSheet } from './bottom-sheet';
 import { FeedbackHost } from './feedback-host';
 import { PressableScale } from './pressable-scale';
 import { AppButton } from './app-button';
@@ -47,6 +49,42 @@ describe('feedback dan tombol aksi', () => {
     await act(async () => { tree.update(<FeedbackHost />); });
     expect(tree.root.findAllByType(PressableScale)).toHaveLength(1);
   });
+  it('memproses Batal dan Pilih backup hanya untuk dialog aktif di dalam root sentuhan modal', async () => {
+    const pick = jest.fn();
+    const open = () => showConfirm({ title: 'Ganti seluruh data?', confirmText: 'Pilih backup', destructive: true, onConfirm: pick });
+    await act(async () => { tree = renderer.create(<FeedbackHost />); open(); });
+    const modal = tree.root.findByType(Modal);
+    const root = modal.findByType(GestureHandlerRootView);
+    const actions = () => root.findAllByType(PressableScale);
+    expect(actions().map((item) => item.props.accessibilityLabel)).toEqual(['Batal', 'Pilih backup']);
+    const [cancel, confirm] = actions().map((item) => item.props.onPress);
+    await act(async () => { await cancel(); await confirm(); });
+    expect(useFeedbackStore.getState().dialog).toBeNull();
+    expect(pick).not.toHaveBeenCalled();
+
+    await act(async () => { open(); });
+    const pickAgain = actions()[1].props.onPress;
+    await act(async () => { await confirm(); await pickAgain(); await pickAgain(); });
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(useFeedbackStore.getState().dialog).toBeNull();
+  });
+
+  it('dialog di atas panel memakai satu jendela dan mengembalikan sentuhan setelah ditutup', async () => {
+    const close = jest.fn();
+    await act(async () => {
+      tree = renderer.create(<><FeedbackHost /><BottomSheet visible title="Kategori" onClose={close} /></>);
+    });
+    await act(async () => { showError('Coba lagi'); });
+    expect(tree.root.findAllByType(Modal)).toHaveLength(1);
+    const root = tree.root.findByType(Modal).findByType(GestureHandlerRootView);
+    const action = (label: string) => root.findAllByType(PressableScale).find((node) => node.props.accessibilityLabel === label)!;
+    await act(async () => { await action('Mengerti').props.onPress(); });
+    expect(useFeedbackStore.getState().dialog).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => { action('Tutup').props.onPress(); });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('dialog bisa digulir dan kegagalan callback async menjadi feedback', async () => {
     await act(async () => {
       showConfirm({ title: 'Konfirmasi', message: 'Pesan panjang '.repeat(50), confirmText: 'Lanjutkan tindakan yang sangat panjang', onConfirm: async () => { throw new Error('Gagal menyimpan'); } });

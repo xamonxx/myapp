@@ -15,6 +15,12 @@ config.resolver.assetExts.push('wasm');
 const tslibEs6 = path.resolve(__dirname, 'node_modules/tslib/tslib.es6.js');
 const previousResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // SDK 55's router calls queryString.stringify as a named export. The
+  // patched query-string 9 entry wraps its named exports in a default object.
+  if (moduleName === 'query-string' && context.originModulePath.includes('expo-router' + path.sep)) {
+    const entry = require.resolve('query-string', { paths: [path.dirname(context.originModulePath)] });
+    return { type: 'sourceFile', filePath: path.join(path.dirname(entry), 'base.js') };
+  }
   if (moduleName === 'tslib') {
     return { type: 'sourceFile', filePath: tslibEs6 };
   }

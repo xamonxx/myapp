@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AccessibilityInfo, Modal, Platform, Pressable, ScrollView, useWindowDimensions, View, type ColorValue, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, ScrollView, useWindowDimensions, View, type ColorValue, type ViewStyle } from 'react-native';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   showError,
   useFeedbackStore,
+  type Dialog,
   type DialogButton,
   type DialogTone,
   type ToastTone,
@@ -16,6 +17,7 @@ import { ENTER_TOAST, EXIT_TOAST, SPRING_SHEET, TIMING_FAST } from '@/theme/moti
 import { useMetrics } from '@/theme/responsive';
 import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
+import { GestureModal } from './gesture-modal';
 import { GlassSurface } from './glass-surface';
 import { PressableScale } from './pressable-scale';
 
@@ -33,15 +35,10 @@ function toastToneFor(tone: ToastTone, palette: Palette): { icon: Glyph; tint: C
   return { icon: 'info', tint: palette.accentPrimary, soft: palette.accentSoft };
 }
 
-function DialogAction({ button, compactRow, dialogToken, onDone }: { button: DialogButton; compactRow: boolean; dialogToken: string; onDone: () => void }) {
+function DialogAction({ button, compactRow, dialog }: { button: DialogButton; compactRow: boolean; dialog: Dialog }) {
   const { palette } = useResolvedTheme();
-  const invoked = useRef(false);
   const destructive = button.style === 'destructive';
   const cancel = button.style === 'cancel';
-
-  useEffect(() => {
-    invoked.current = false;
-  }, [dialogToken]);
 
   const label = (
     <AppText
@@ -61,13 +58,16 @@ function DialogAction({ button, compactRow, dialogToken, onDone }: { button: Dia
       accessibilityRole="button"
       accessibilityLabel={button.text}
       haptic="light"
+      hitSlop={0}
       scaleTo={0.97}
       dimTo={0.84}
       containerStyle={compactRow ? { flex: 1 } : { width: '100%' }}
       onPress={async () => {
-        if (invoked.current) return;
-        invoked.current = true;
-        onDone();
+        // The card remains mounted during its exit animation. Only the
+        // currently open dialog may dispatch an action, even on a double tap.
+        const feedback = useFeedbackStore.getState();
+        if (feedback.dialog !== dialog) return;
+        feedback.closeDialog();
         try {
           await button.onPress?.();
         } catch (error) {
@@ -75,7 +75,7 @@ function DialogAction({ button, compactRow, dialogToken, onDone }: { button: Dia
         }
       }}
       style={{
-        minHeight: 44,
+        minHeight: 48,
         borderRadius: radius.md,
         borderCurve: 'continuous',
         overflow: 'hidden',
@@ -86,7 +86,7 @@ function DialogAction({ button, compactRow, dialogToken, onDone }: { button: Dia
     >
       <View
         style={{
-          minHeight: 42,
+          minHeight: 46,
           alignItems: 'center',
           justifyContent: 'center',
           paddingHorizontal: spacing.md,
@@ -219,8 +219,7 @@ function DialogLayer({ inline = false }: { inline?: boolean }) {
                   key={`${button.text}-${index}`}
                   button={button}
                   compactRow={sideBySide}
-                  dialogToken={`${activeDialog.title}:${activeDialog.tone}:${activeDialog.message ?? ''}`}
-                  onDone={closeDialog}
+                  dialog={activeDialog}
                 />
               ))}
             </View>
@@ -231,9 +230,9 @@ function DialogLayer({ inline = false }: { inline?: boolean }) {
   );
 
   return inline ? content : (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => cancellable && closeDialog()}>
+    <GestureModal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => cancellable && closeDialog()}>
       {content}
-    </Modal>
+    </GestureModal>
   );
 }
 

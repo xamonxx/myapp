@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { Modal, Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Platform, Pressable, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-controller';
 import Animated, {
   interpolate,
@@ -29,6 +29,7 @@ import { useMetrics } from '@/theme/responsive';
 import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { FeedbackHost } from './feedback-host';
+import { GestureModal } from './gesture-modal';
 import { PressableScale } from './pressable-scale';
 
 type BottomSheetProps = PropsWithChildren<{
@@ -154,7 +155,7 @@ export function BottomSheet({ visible, title, onClose, children, avoidKeyboard =
       : null;
 
   return (
-    <Modal
+    <GestureModal
       visible={mounted}
       transparent
       animationType="none"
@@ -167,118 +168,123 @@ export function BottomSheet({ visible, title, onClose, children, avoidKeyboard =
         }
       }}
     >
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <KeyboardAvoidingView enabled={avoidKeyboard} behavior="padding" accessibilityViewIsModal style={{ flex: 1, justifyContent: 'flex-end' }}>
-          <Animated.View
-            style={[
-              {
-                position: 'absolute',
-                inset: 0,
-                backgroundColor: dark ? 'rgba(3, 5, 10, 0.66)' : 'rgba(9, 9, 11, 0.36)',
-              },
-              webBackdropBlur,
-              backdropStyle,
-            ]}
-          >
-            <Pressable
-              accessible={dismissible}
-              accessibilityLabel={dismissible ? 'Tutup' : undefined}
-              accessibilityRole={dismissible ? 'button' : undefined}
-              disabled={!dismissible}
-              style={{ flex: 1 }}
-              onPress={onClose}
-            />
-          </Animated.View>
+      <KeyboardAvoidingView
+        enabled={avoidKeyboard}
+        behavior="padding"
+        pointerEvents={dialog ? 'none' : 'auto'}
+        accessibilityViewIsModal={!dialog}
+        importantForAccessibility={dialog ? 'no-hide-descendants' : 'auto'}
+        style={{ flex: 1, justifyContent: 'flex-end' }}
+      >
+        <Animated.View
+          style={[
+            {
+              position: 'absolute',
+              inset: 0,
+              backgroundColor: dark ? 'rgba(3, 5, 10, 0.66)' : 'rgba(9, 9, 11, 0.36)',
+            },
+            webBackdropBlur,
+            backdropStyle,
+          ]}
+        >
+          <Pressable
+            accessible={dismissible}
+            accessibilityLabel={dismissible ? 'Tutup' : undefined}
+            accessibilityRole={dismissible ? 'button' : undefined}
+            disabled={!dismissible}
+            style={{ flex: 1 }}
+            onPress={onClose}
+          />
+        </Animated.View>
 
-          <Animated.View
-            onLayout={(event) => {
-              const nextHeight = event.nativeEvent.layout.height;
-              if (nextHeight > 0) sheetHeight.set(nextHeight);
+        <Animated.View
+          onLayout={(event) => {
+            const nextHeight = event.nativeEvent.layout.height;
+            if (nextHeight > 0) sheetHeight.set(nextHeight);
+          }}
+          style={[
+            {
+              width: '100%',
+              maxWidth: metrics.formMaxWidth,
+              alignSelf: 'center',
+              maxHeight: Math.max(0, height - insets.top - spacing.md - keyboardHeight),
+              backgroundColor: dark ? palette.surfacePrimary : palette.surfaceElevated,
+              borderTopLeftRadius: metrics.sheetRadius,
+              borderTopRightRadius: metrics.sheetRadius,
+              borderCurve: 'continuous',
+              borderTopWidth: 1,
+              borderLeftWidth: 1,
+              borderRightWidth: 1,
+              borderColor: palette.borderSubtle,
+              overflow: 'hidden',
+              boxShadow: shadows.overlay,
+            },
+            webSheetGlass,
+            sheetStyle,
+          ]}
+        >
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 28,
+              right: 28,
+              height: 1,
+              backgroundColor: palette.edgeLight,
+              opacity: 0.78,
             }}
-            style={[
-              {
-                width: '100%',
-                maxWidth: metrics.formMaxWidth,
-                alignSelf: 'center',
-                maxHeight: Math.max(0, height - insets.top - spacing.md - keyboardHeight),
-                backgroundColor: dark ? palette.surfacePrimary : palette.surfaceElevated,
-                borderTopLeftRadius: metrics.sheetRadius,
-                borderTopRightRadius: metrics.sheetRadius,
-                borderCurve: 'continuous',
-                borderTopWidth: 1,
-                borderLeftWidth: 1,
-                borderRightWidth: 1,
-                borderColor: palette.borderSubtle,
-                overflow: 'hidden',
-                boxShadow: shadows.overlay,
-              },
-              webSheetGlass,
-              sheetStyle,
-            ]}
-          >
-            <View
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 28,
-                right: 28,
-                height: 1,
-                backgroundColor: palette.edgeLight,
-                opacity: 0.78,
-              }}
-            />
+          />
 
-            <GestureDetector gesture={pan}>
-              <View style={{ paddingHorizontal: metrics.gutter, paddingBottom: spacing.xs, borderBottomWidth: 1, borderBottomColor: palette.borderSubtle }}>
-                <View accessible={false} style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
-                  <View style={{ width: 38, height: 4, borderRadius: radius.full, backgroundColor: palette.borderStrong }} />
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingBottom: spacing.xs }}>
-                  <AppText variant="section" style={{ flex: 1 }} numberOfLines={1}>
-                    {title}
-                  </AppText>
-                  {dismissible ? (
-                    <PressableScale
-                      accessibilityLabel="Tutup"
-                      accessibilityRole="button"
-                      scaleTo={0.88}
-                      onPress={onClose}
-                      style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: radius.full,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: palette.surfaceSecondary,
-                        borderWidth: 1,
-                        borderColor: palette.borderSubtle,
-                      }}
-                    >
-                      <AppIcon name={uiIcons.close} size={15} color={palette.textSecondary} />
-                    </PressableScale>
-                  ) : null}
-                </View>
+          <GestureDetector gesture={pan}>
+            <View style={{ paddingHorizontal: metrics.gutter, paddingBottom: spacing.xs, borderBottomWidth: 1, borderBottomColor: palette.borderSubtle }}>
+              <View accessible={false} style={{ height: 22, alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ width: 38, height: 4, borderRadius: radius.full, backgroundColor: palette.borderStrong }} />
               </View>
-            </GestureDetector>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingBottom: spacing.xs }}>
+                <AppText variant="section" style={{ flex: 1 }} numberOfLines={1}>
+                  {title}
+                </AppText>
+                {dismissible ? (
+                  <PressableScale
+                    accessibilityLabel="Tutup"
+                    accessibilityRole="button"
+                    scaleTo={0.88}
+                    onPress={onClose}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: radius.full,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: palette.surfaceSecondary,
+                      borderWidth: 1,
+                      borderColor: palette.borderSubtle,
+                    }}
+                  >
+                    <AppIcon name={uiIcons.close} size={15} color={palette.textSecondary} />
+                  </PressableScale>
+                ) : null}
+              </View>
+            </View>
+          </GestureDetector>
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
-              contentContainerStyle={{
-                paddingTop: spacing.md,
-                paddingHorizontal: metrics.gutter,
-                paddingBottom: Math.max(insets.bottom, spacing.md),
-                gap: spacing.sm,
-              }}
-            >
-              {children}
-            </ScrollView>
-          </Animated.View>
-        </KeyboardAvoidingView>
-        <FeedbackHost priority={2} active={mounted} inlineDialog />
-      </GestureHandlerRootView>
-    </Modal>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            contentContainerStyle={{
+              paddingTop: spacing.md,
+              paddingHorizontal: metrics.gutter,
+              paddingBottom: Math.max(insets.bottom, spacing.md),
+              gap: spacing.sm,
+            }}
+          >
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+      <FeedbackHost priority={2} active={mounted} inlineDialog />
+    </GestureModal>
   );
 }
