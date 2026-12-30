@@ -1,24 +1,25 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { FlatList, Platform, TextInput, View } from 'react-native';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, InteractionManager, Platform, TextInput, type TextStyle, View } from 'react-native';
 
+import { AppIcon } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { BottomSheet } from '@/components/bottom-sheet';
 import { Card } from '@/components/card';
 import { DataLoadError } from '@/components/data-load-error';
 import { EmptyState } from '@/components/empty-state';
 import { FloatingActionButton } from '@/components/floating-action-button';
-import { PageHeader, ScreenScaffold, useScreenInsets } from '@/components/screen-scaffold';
+import { FieldSurface } from '@/components/form-field';
 import { PeriodPicker, periodLabel } from '@/components/period-picker';
 import { PressableScale } from '@/components/pressable-scale';
+import { PageHeader, ScreenScaffold, useScreenInsets } from '@/components/screen-scaffold';
 import { SegmentedControl } from '@/components/segmented-control';
 import { TransactionDetail } from '@/components/transaction-detail';
 import { TransactionRow, transactionTitle } from '@/components/transaction-row';
 import type { TransactionItem, TransactionType } from '@/database/types';
 import { useRepository } from '@/database/use-repository';
 import { useAppStore } from '@/stores/app-store';
-import { colors, font, radius, spacing, type } from '@/theme';
+import { font, radius, spacing, type, useResolvedTheme } from '@/theme';
 import { uiIcons } from '@/theme/icons';
 import { formatFullDate, isoDaysAgo, todayIso } from '@/utils/date';
 
@@ -32,6 +33,9 @@ const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
   { value: 'TRANSFER', label: 'Transfer' },
 ];
 
+const webInputReset: TextStyle | null =
+  Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
+
 function dateLabel(date: string) {
   const day = date.slice(0, 10);
   if (day === todayIso()) return 'Hari ini';
@@ -39,12 +43,39 @@ function dateLabel(date: string) {
   return formatFullDate(day);
 }
 
+const DayGroupCard = memo(function DayGroupCard({
+  group,
+  onSelect,
+}: {
+  group: DayGroup;
+  onSelect: (item: TransactionItem) => void;
+}) {
+  const { palette } = useResolvedTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <AppText variant="micro" style={{ textTransform: 'uppercase', letterSpacing: 0.7, paddingLeft: 2 }}>
+        {group.title}
+      </AppText>
+      <Card compact style={{ paddingVertical: 4 }}>
+        {group.items.map((transaction, position) => (
+          <View key={transaction.id}>
+            {position ? <View style={{ height: 1, backgroundColor: palette.borderSubtle, marginLeft: 48 }} /> : null}
+            <TransactionRow item={transaction} showDate={false} onPress={() => onSelect(transaction)} />
+          </View>
+        ))}
+      </Card>
+    </View>
+  );
+});
+
 export default function TransactionsScreen() {
+  const { colors } = useResolvedTheme();
   const router = useRouter();
   const repository = useRepository();
   const { contentStyle, scrollPadding } = useScreenInsets();
   const revision = useAppStore((state) => state.revision);
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const deferredSearch = useDeferredValue(search);
   const [period, setPeriod] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
@@ -52,16 +83,41 @@ export default function TransactionsScreen() {
   const [items, setItems] = useState<TransactionItem[]>([]);
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionItem | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const loadedKeyRef = useRef<string | null>(null);
+
+  const queryKey = `${revision}|${deferredSearch}|${period ?? ''}|${typeFilter}`;
+
+  const fetchTransactions = useCallback(
+    (isCancelled: () => boolean) => {
+      setLoadError(false);
+      repository.listTransactions({ search: deferredSearch, period, type: typeFilter })
+        .then((rows) => {
+          if (!isCancelled()) {
+            loadedKeyRef.current = queryKey;
+            setItems(rows);
+          }
+        })
+        .catch(() => { if (!isCancelled()) setLoadError(true); });
+    },
+    [repository, deferredSearch, period, typeFilter, queryKey],
+  );
 
   const load = useCallback(() => {
+    if (loadedKeyRef.current === queryKey) return;
     let active = true;
-    void revision;
-    setLoadError(false);
-    repository.listTransactions({ search: deferredSearch, period, type: typeFilter })
-      .then((rows) => { if (active) setItems(rows); })
-      .catch(() => { if (active) setLoadError(true); });
-    return () => { active = false; };
-  }, [repository, deferredSearch, period, typeFilter, revision]);
+    const isCancelled = () => !active;
+    if (loadedKeyRef.current === null) {
+      fetchTransactions(isCancelled);
+      return () => { active = false; };
+    }
+    const task = InteractionManager.runAfterInteractions(() => {
+      if (active) fetchTransactions(isCancelled);
+    });
+    return () => {
+      active = false;
+      task.cancel();
+    };
+  }, [fetchTransactions, queryKey]);
   useFocusEffect(load);
 
   useEffect(() => {
@@ -74,112 +130,111 @@ export default function TransactionsScreen() {
 
   const filtered = period !== null || typeFilter !== 'ALL' || search.trim().length > 0;
 
-  // Dikelompokkan per hari lalu dirender sebagai satu kartu kaca per hari,
-  // sehingga materialnya sama dengan seluruh aplikasi dan daftar tetap
-  // tervirtualisasi.
   const groups = useMemo<DayGroup[]>(() => {
     const map = new Map<string, TransactionItem[]>();
-    items.forEach((item) => {
+    for (const item of items) {
       const key = item.date.slice(0, 10);
-      map.set(key, [...(map.get(key) ?? []), item]);
-    });
-    return [...map].map(([date, data]) => ({ date, title: dateLabel(date), items: data }));
+      const bucket = map.get(key);
+      if (bucket) bucket.push(item);
+      else map.set(key, [item]);
+    }
+    const result: DayGroup[] = [];
+    for (const [date, data] of map) {
+      result.push({ date, title: dateLabel(date), items: data });
+    }
+    return result;
   }, [items]);
+
+  const keyExtractor = useCallback((group: DayGroup) => group.date, []);
+  const renderDayGroup = useCallback(
+    ({ item }: { item: DayGroup }) => <DayGroupCard group={item} onSelect={setSelectedTransaction} />,
+    [],
+  );
 
   return (
     <ScreenScaffold>
-      <PageHeader eyebrow="Riwayat" title="Transaksi" subtitle="Cari dan periksa setiap arus masuk atau keluar." />
-
       <FlatList
         contentInsetAdjustmentBehavior="never"
         bounces={false}
         overScrollMode="never"
-        data={groups}
-        keyExtractor={(group: DayGroup) => group.date}
+        data={loadError ? [] : groups}
+        keyExtractor={keyExtractor}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        initialNumToRender={6}
+        initialNumToRender={8}
         maxToRenderPerBatch={6}
         updateCellsBatchingPeriod={50}
-        windowSize={7}
+        windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
-        contentContainerStyle={[contentStyle, { paddingBottom: scrollPadding, gap: spacing.lg }]}
+        contentContainerStyle={[contentStyle, { paddingBottom: scrollPadding, gap: spacing.md }]}
         ListHeaderComponent={(
-          <View>
-            <View style={{ minHeight: 52, marginBottom: spacing.sm, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.borderSubtle }}>
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md }}>
-              <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <MaterialCommunityIcons name={uiIcons.search} size={18} color={colors.accent} />
-              </View>
-              <TextInput
-                accessibilityLabel="Cari transaksi"
-                placeholder="Cari transaksi"
-                placeholderTextColor={colors.secondaryLabel}
-                value={search}
-                onChangeText={setSearch}
-                returnKeyType="search"
-                style={[type.body, { flex: 1, minHeight: 48, color: colors.label }]}
-              />
-              {search ? (
-                <PressableScale
-                  accessibilityRole="button"
-                  accessibilityLabel="Hapus pencarian"
-                  scaleTo={0.85}
-                  hitSlop={12}
-                  onPress={() => setSearch('')}
-                  style={{ width: 32, height: 32, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <MaterialCommunityIcons name={uiIcons.clearField} size={19} color={colors.tertiaryLabel} />
-                </PressableScale>
-              ) : null}
-            </View>
-            </View>
+          <View style={{ gap: spacing.xs }}>
+            <PageHeader embedded eyebrow="Riwayat" title="Transaksi" subtitle={`${items.length} catatan ditampilkan.`} />
 
-            <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
-              <SegmentedControl items={TYPE_FILTERS} value={typeFilter} onChange={setTypeFilter} label="Saring jenis transaksi" />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                <PeriodPicker value={period} onChange={setPeriod} available={months} />
-                {filtered ? (
+            <FieldSurface focused={searchFocused}>
+              <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm }}>
+                <AppIcon name={uiIcons.search} size={16} color={searchFocused ? colors.accentPrimary : colors.textTertiary} />
+                <TextInput
+                  accessibilityLabel="Cari transaksi"
+                  placeholder="Cari kategori, catatan, rekening…"
+                  placeholderTextColor={colors.textTertiary}
+                  selectionColor={colors.accentPrimary}
+                  value={search}
+                  onChangeText={setSearch}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setSearchFocused(false)}
+                  returnKeyType="search"
+                  style={[type.body, webInputReset, { flex: 1, minWidth: 0, minHeight: 42, color: colors.textPrimary }]}
+                />
+                {search ? (
                   <PressableScale
                     accessibilityRole="button"
-                    accessibilityLabel="Hapus semua filter"
-                    hitSlop={8}
-                    onPress={() => { setPeriod(null); setTypeFilter('ALL'); setSearch(''); }}
-                    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm }}
+                    accessibilityLabel="Hapus pencarian"
+                    scaleTo={0.86}
+                    hitSlop={10}
+                    onPress={() => setSearch('')}
+                    style={{ width: 28, height: 28, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }}
                   >
-                    <AppText variant="subhead" style={{ color: colors.textSecondary, fontFamily: font.semibold }}>Reset</AppText>
+                    <AppIcon name={uiIcons.clearField} size={16} color={colors.textTertiary} />
                   </PressableScale>
                 ) : null}
               </View>
+            </FieldSurface>
+
+            <SegmentedControl items={TYPE_FILTERS} value={typeFilter} onChange={setTypeFilter} label="Saring jenis transaksi" compact />
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginBottom: 2 }}>
+              <PeriodPicker value={period} onChange={setPeriod} available={months} />
+              {filtered ? (
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Hapus semua filter"
+                  hitSlop={8}
+                  onPress={() => { setPeriod(null); setTypeFilter('ALL'); setSearch(''); }}
+                  style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: spacing.sm }}
+                >
+                  <AppText variant="caption" style={{ color: colors.accentPrimary, fontFamily: font.semibold }}>Reset</AppText>
+                </PressableScale>
+              ) : null}
             </View>
           </View>
         )}
-        renderItem={({ item, index }: { item: DayGroup; index: number }) => (
-          <View style={{ gap: spacing.sm }}>
-            <AppText variant="section">{item.title}</AppText>
-            <Card style={{ paddingVertical: spacing.xs }}>
-              {item.items.map((transaction, position) => (
-                <View key={transaction.id}>
-                  {position ? <View style={{ height: 1, backgroundColor: colors.separator, marginLeft: 58 }} /> : null}
-                  <TransactionRow item={transaction} showDate={false} onPress={() => setSelectedTransaction(transaction)} />
-                </View>
-              ))}
-            </Card>
-          </View>
-        )}
+        renderItem={renderDayGroup}
         ListEmptyComponent={(
-          <Card style={{ justifyContent: 'center' }}>
-            {loadError
-              ? <DataLoadError onRetry={load} />
-              : (
-                <EmptyState
-                  icon="text-box-search-outline"
-                  title={filtered ? 'Tidak ada yang cocok' : 'Tidak ada transaksi'}
-                  message={filtered
+          <Card compact style={{ justifyContent: 'center' }}>
+            {loadError ? (
+              <DataLoadError onRetry={() => { loadedKeyRef.current = null; load(); }} />
+            ) : (
+              <EmptyState
+                icon="file-search"
+                title={filtered ? 'Tidak ada yang cocok' : 'Belum ada transaksi'}
+                message={
+                  filtered
                     ? `Tidak ada catatan pada ${periodLabel(period).toLowerCase()} dengan filter ini.`
-                    : 'Catat transaksi pertamamu dari tombol di bawah.'}
-                />
-              )}
+                    : 'Catat transaksi pertamamu dari tombol Catat di bawah.'
+                }
+              />
+            )}
           </Card>
         )}
       />

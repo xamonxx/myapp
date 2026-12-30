@@ -1,9 +1,11 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter, type Href } from 'expo-router';
 import { View, type ColorValue } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { colors, radius, spacing } from '@/theme';
+import { radius, spacing, useResolvedTheme, type Palette } from '@/theme';
 import { flowIcons, type Glyph } from '@/theme/icons';
+import { enterStagger } from '@/theme/motion';
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { PressableScale } from './pressable-scale';
 
@@ -16,133 +18,121 @@ type QuickAction = {
   hint: string;
 };
 
-/**
- * Setiap aksi memakai warna semantik yang sama dengan tempat lain di aplikasi:
- * hijau untuk uang masuk, merah untuk keluar, biru untuk tabungan, kuning untuk
- * kewajiban. Warna hanya menyentuh ikonnya — DESIGN.md §3 melarang mewarnai
- * seluruh kartu, dan setiap aksi tetap punya label sehingga maknanya tidak
- * pernah bergantung pada warna saja.
- */
-function actions(): QuickAction[] {
+function buildActions(palette: Palette): QuickAction[] {
   return [
     {
       label: 'Masuk',
       icon: flowIcons.in,
-      tint: colors.positive,
-      soft: colors.positiveSoft,
+      tint: palette.positive,
+      soft: palette.positiveSoft,
       href: { pathname: '/add-transaction', params: { type: 'INCOME' } },
       hint: 'Catat pemasukan baru',
     },
     {
       label: 'Keluar',
       icon: flowIcons.out,
-      tint: colors.negative,
-      soft: colors.negativeSoft,
+      tint: palette.negative,
+      soft: palette.negativeSoft,
       href: { pathname: '/add-transaction', params: { type: 'EXPENSE' } },
       hint: 'Catat pengeluaran baru',
     },
     {
       label: 'Transfer',
       icon: flowIcons.transfer,
-      tint: colors.accentPrimary,
-      soft: colors.accentSoft,
+      tint: palette.accentPrimary,
+      soft: palette.accentSoft,
       href: { pathname: '/add-transaction', params: { type: 'TRANSFER' } },
       hint: 'Pindahkan dana antar rekening',
     },
     {
       label: 'Tabungan',
-      icon: 'piggy-bank-outline',
-      tint: colors.info,
-      soft: colors.infoSoft,
+      icon: 'savings',
+      tint: palette.info,
+      soft: palette.infoSoft,
       href: '/add-savings',
       hint: 'Buat target tabungan baru',
     },
     {
       label: 'Utang',
-      icon: 'hand-coin-outline',
-      tint: colors.warning,
-      soft: colors.warningSoft,
+      icon: 'debts',
+      tint: palette.warning,
+      soft: palette.warningSoft,
       href: '/add-debt',
       hint: 'Catat utang atau piutang baru',
     },
     {
       label: 'Rekening',
-      icon: 'wallet-outline',
-      tint: colors.accentPrimary,
-      soft: colors.accentSoft,
+      icon: 'wallet',
+      tint: palette.accentPrimary,
+      soft: palette.accentSoft,
       href: '/accounts',
       hint: 'Lihat dan atur saldo rekening',
     },
     {
       label: 'Analisis',
-      icon: 'chart-box-outline',
-      tint: colors.accentPrimary,
-      soft: colors.accentSoft,
+      icon: 'chart-bar',
+      tint: palette.accentPrimary,
+      soft: palette.accentSoft,
       href: '/analysis',
-      hint: 'Buka rincian pengeluaran',
+      hint: 'Buka grafik dan rincian analisis',
     },
     {
       label: 'Riwayat',
-      // Ikon yang sama dengan tab Transaksi, karena tujuannya memang ke sana.
-      icon: 'receipt-text-outline',
-      tint: colors.accentPrimary,
-      soft: colors.accentSoft,
+      icon: 'transactions',
+      tint: palette.accentPrimary,
+      soft: palette.accentSoft,
       href: '/transactions',
       hint: 'Lihat seluruh catatan transaksi',
     },
   ];
 }
 
-/**
- * Pintasan tepat di bawah Saldo tersedia: begitu pengguna tahu sisa uangnya,
- * setiap tindakan lanjutan ada satu ketukan dari situ.
- *
- * Sengaja grid yang membungkus, bukan daftar bergulir mendatar — versi bergulir
- * menyembunyikan aksi terakhir di luar layar tanpa petunjuk apa pun bahwa aksi
- * itu ada. Delapan aksi mengisi empat kolom menjadi dua baris penuh.
- */
 export function QuickActions() {
+  const { dark, palette } = useResolvedTheme();
   const router = useRouter();
+  const items = buildActions(palette);
 
   return (
-    <View accessibilityRole="menu" style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm }}>
-      {actions().map((action) => (
-        <View key={action.label} style={{ width: '25%', paddingHorizontal: spacing.xxs }}>
+    <View accessibilityRole="menu" style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.xs }}>
+      {items.map((action, index) => (
+        <Animated.View key={action.label} entering={enterStagger(index)} style={{ width: '25%', paddingHorizontal: 2 }}>
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={action.label}
             accessibilityHint={action.hint}
             haptic="light"
             debounceMs={600}
-            scaleTo={0.94}
-            dimTo={0.7}
+            scaleTo={0.92}
+            dimTo={0.8}
             onPress={() => router.push(action.href)}
-            style={{ alignItems: 'center', gap: spacing.xxs, paddingVertical: spacing.xxs, minHeight: 68, justifyContent: 'center' }}
+            style={{ alignItems: 'center', gap: 5, paddingVertical: spacing.xxs, minHeight: 60, justifyContent: 'center' }}
           >
             <View
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: radius.md,
+                width: 38,
+                height: 38,
+                borderRadius: radius.md - 2,
                 borderCurve: 'continuous',
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: action.soft,
+                borderWidth: 1,
+                borderColor: dark ? 'rgba(255, 255, 255, 0.08)' : palette.borderSubtle,
               }}
             >
-              <MaterialCommunityIcons name={action.icon} size={21} color={action.tint} />
+              <AppIcon name={action.icon} size={17} color={action.tint} />
             </View>
             <AppText
               variant="micro"
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.8}
-              style={{ textAlign: 'center', color: colors.textSecondary }}
+              style={{ textAlign: 'center', color: palette.textSecondary }}
             >
               {action.label}
             </AppText>
           </PressableScale>
-        </View>
+        </Animated.View>
       ))}
     </View>
   );

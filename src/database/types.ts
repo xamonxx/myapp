@@ -115,6 +115,18 @@ export type CashflowRange = '1B' | '3B' | '6B' | '1T';
 /** `bucket` berisi YYYY-MM-DD untuk rentang harian, YYYY-MM untuk bulanan. */
 export type CashflowPoint = { bucket: string; income: number; expense: number };
 
+/** Satu hari pengeluaran pada kalender bulan berjalan untuk Heatmap intensitas. */
+export type DailySpendingPoint = {
+  date: string;
+  dayOfMonth: number;
+  /** 0 = Senin .. 6 = Minggu */
+  weekday: number;
+  /** 0..5 indeks minggu dalam bulan */
+  weekIndex: number;
+  amount: number;
+  count: number;
+};
+
 export type BackupPayload = {
   app: 'Arus';
   backupVersion: 1;

@@ -1,53 +1,62 @@
-import type { PropsWithChildren, ReactNode } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { useState, type PropsWithChildren, type ReactNode } from 'react';
+import { Platform, View, type ViewStyle } from 'react-native';
+import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, spacing } from '@/theme';
+import { spacing, useResolvedTheme } from '@/theme';
 import { FeedbackHost } from './feedback-host';
 import { ScreenScaffold, useScreenInsets } from './screen-scaffold';
 
-/**
- * Wadah bersama untuk layar formulir dan sheet. Sebelumnya tiap layar membangun
- * KeyboardAvoidingView sendiri, sehingga jarak, permukaan, dan perilaku keyboard
- * berbeda dari layar utama.
- *
- * `footer` dirender di luar ScrollView. Sebelumnya tombol simpan ikut mengalir
- * bersama isi formulir, jadi di formulir panjang seperti "Transaksi baru" ia
- * jatuh di bawah lipatan — persis kesalahan "CTA di luar thumb zone".
- */
 export function FormScreen({ children, footer }: PropsWithChildren<{ footer?: ReactNode }>) {
-  const { contentStyle, plainScrollPadding } = useScreenInsets();
+  const { palette } = useResolvedTheme();
+  const { formContentStyle, plainScrollPadding } = useScreenInsets();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const [footerHeight, setFooterHeight] = useState(0);
+
+  const webFooterGlass =
+    Platform.OS === 'web'
+      ? ({ backdropFilter: 'blur(20px) saturate(150%)', WebkitBackdropFilter: 'blur(20px) saturate(150%)' } as unknown as ViewStyle)
+      : null;
 
   return (
-    <ScreenScaffold>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={80}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          bounces={false}
-          overScrollMode="never"
-          nestedScrollEnabled
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[
-            contentStyle,
-            { paddingTop: spacing.md, paddingBottom: footer ? spacing.lg : plainScrollPadding, gap: spacing.md },
+    <ScreenScaffold topBlur={false} bottomBlur={false}>
+      <KeyboardAwareScrollView
+        bottomOffset={footer ? footerHeight + spacing.sm : spacing.lg}
+        contentInsetAdjustmentBehavior="automatic"
+        bounces={false}
+        overScrollMode="never"
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          formContentStyle,
+          { paddingTop: spacing.sm, paddingBottom: footer ? spacing.md : plainScrollPadding, gap: spacing.sm },
+        ]}
+      >
+        {children}
+      </KeyboardAwareScrollView>
+
+      {footer ? (
+        <KeyboardStickyView
+          onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
+          style={[
+            {
+              zIndex: 20,
+              borderTopWidth: 1,
+              borderTopColor: palette.glassBorder,
+              backgroundColor: palette.navigationGlassFill,
+            },
+            webFooterGlass,
           ]}
         >
-          {children}
-        </ScrollView>
-
-        {footer ? (
-          <View style={{ borderTopWidth: 1, borderTopColor: colors.borderSubtle, backgroundColor: colors.canvas }}>
-            <View style={[contentStyle, { paddingTop: spacing.sm, paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-              {footer}
-            </View>
+          <View style={[formContentStyle, { paddingTop: spacing.sm, paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
+            {footer}
           </View>
-        ) : null}
-      </KeyboardAvoidingView>
+        </KeyboardStickyView>
+      ) : null}
       <FeedbackHost priority={1} active={focused} />
     </ScreenScaffold>
   );

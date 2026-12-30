@@ -1,65 +1,117 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
-import { AppText } from '@/components/app-text';
+import type { AiProviderConfig } from '@/ai/types';
+import { AiProviderSheet } from '@/components/ai-provider-sheet';
 import { AppButton } from '@/components/app-button';
+import { AppIcon } from '@/components/app-icon';
+import { AppSwitch } from '@/components/app-switch';
+import { AppText } from '@/components/app-text';
 import { Card } from '@/components/card';
 import { CategorySheet } from '@/components/category-sheet';
 import { ChoiceChips } from '@/components/choice-chips';
-import { PageHeader, ScreenScaffold, useScreenInsets } from '@/components/screen-scaffold';
+import { NotificationSettingsSheet } from '@/components/notification-settings-sheet';
 import { PressableScale } from '@/components/pressable-scale';
+import { PageHeader, ScreenScaffold, useScreenInsets } from '@/components/screen-scaffold';
 import { SectionHeading } from '@/components/section-heading';
+import { SegmentedControl } from '@/components/segmented-control';
 import type { Category, TransactionType } from '@/database/types';
 import { useRepository } from '@/database/use-repository';
 import { hasPin, removePin } from '@/security/pin-service';
+import { getAiProviderConfig, removeAiProviderConfig, saveAiProviderConfig } from '@/services/ai-provider-service';
 import { pickAndRestoreBackup, shareBackup } from '@/services/backup-service';
 import { persistAmountPrivacy } from '@/services/privacy-service';
 import { useAppStore } from '@/stores/app-store';
 import { showConfirm, showError, showToast } from '@/stores/feedback-store';
-import { colors, font, radius, spacing } from '@/theme';
+import { useNotificationStore } from '@/stores/notification-store';
+import { applyThemeMode, font, radius, spacing, useResolvedTheme, type ThemeMode } from '@/theme';
+import type { Glyph } from '@/theme/icons';
+import { summarizeNotificationPrefs } from '@/utils/notifications';
 
+const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
+  { value: 'dark', label: 'Gelap' },
+  { value: 'light', label: 'Terang' },
+  { value: 'system', label: 'Sistem' },
+];
 
-function SettingRow({ icon, title, subtitle, onPress, destructive = false }: { icon: keyof typeof MaterialCommunityIcons.glyphMap; title: string; subtitle: string; onPress: () => void; destructive?: boolean }) {
+function SettingRow({
+  icon,
+  title,
+  subtitle,
+  onPress,
+  destructive = false,
+}: {
+  icon: Glyph;
+  title: string;
+  subtitle: string;
+  onPress: () => void;
+  destructive?: boolean;
+}) {
+  const { colors } = useResolvedTheme();
   return (
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${subtitle}`}
       scaleTo={0.99}
-      dimTo={0.7}
+      dimTo={0.75}
       haptic="light"
       onPress={onPress}
-      style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs }}
+      style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 4 }}
     >
-      <View style={{ width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' }}>
-        <MaterialCommunityIcons name={icon} size={21} color={destructive ? colors.expense : colors.accent} />
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: radius.sm,
+          backgroundColor: destructive ? colors.negativeSoft : colors.surfaceSecondary,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <AppIcon name={icon} size={17} color={destructive ? colors.negative : colors.accentPrimary} />
       </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <AppText variant="headline" style={{ color: destructive ? colors.expense : colors.label }}>{title}</AppText>
-        <AppText variant="caption">{subtitle}</AppText>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <AppText variant="headline" style={{ color: destructive ? colors.negative : colors.textPrimary }}>{title}</AppText>
+        <AppText variant="micro" numberOfLines={2}>{subtitle}</AppText>
       </View>
-      <MaterialCommunityIcons name="chevron-right" size={22} color={colors.secondaryLabel} />
+      <AppIcon name="chevron-right" size={16} color={colors.textTertiary} />
     </PressableScale>
   );
 }
 
-function ToggleRow({ icon, title, subtitle, value, onValueChange, disabled = false }: { icon: keyof typeof MaterialCommunityIcons.glyphMap; title: string; subtitle: string; value: boolean; onValueChange: (value: boolean) => void; disabled?: boolean }) {
+function ToggleRow({
+  icon,
+  title,
+  subtitle,
+  value,
+  onValueChange,
+  disabled = false,
+}: {
+  icon: Glyph;
+  title: string;
+  subtitle: string;
+  value: boolean;
+  onValueChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  const { colors } = useResolvedTheme();
   return (
-    <View style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs }}>
-      <View style={{ width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' }}>
-        <MaterialCommunityIcons name={icon} size={21} color={colors.accent} />
+    <View style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 4 }}>
+      <View style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' }}>
+        <AppIcon name={icon} size={17} color={colors.accentPrimary} />
       </View>
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
         <AppText variant="headline">{title}</AppText>
-        <AppText variant="caption">{subtitle}</AppText>
+        <AppText variant="micro" numberOfLines={2}>{subtitle}</AppText>
       </View>
-      <Switch accessibilityLabel={title} disabled={disabled} value={value} onValueChange={onValueChange} trackColor={{ true: colors.accent }} />
+      <AppSwitch accessibilityLabel={title} disabled={disabled} value={value} onValueChange={onValueChange} />
     </View>
   );
 }
 
 export default function SettingsScreen() {
+  const { colors } = useResolvedTheme();
   const repository = useRepository();
   const { contentStyle, plainScrollPadding } = useScreenInsets();
   const refresh = useAppStore((state) => state.refresh);
@@ -67,6 +119,9 @@ export default function SettingsScreen() {
   const hideAmounts = useAppStore((state) => state.hideAmounts);
   const setHideAmounts = useAppStore((state) => state.setHideAmounts);
   const privacySaving = useAppStore((state) => state.privacySaving);
+  const themeMode = useAppStore((state) => state.themeMode);
+  const setThemeMode = useAppStore((state) => state.setThemeMode);
+
   const [pinEnabled, setPinEnabled] = useState(false);
   const securityBusy = useRef(false);
   const [securityReady, setSecurityReady] = useState(false);
@@ -76,6 +131,13 @@ export default function SettingsScreen() {
   const [categoryType, setCategoryType] = useState<TransactionType>('EXPENSE');
   const [categories, setCategories] = useState<Category[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiProviderConfig | null>(null);
+  const [aiProviderOpen, setAiProviderOpen] = useState(false);
+  const [aiProviderSaving, setAiProviderSaving] = useState(false);
+  const [notifSettingsOpen, setNotifSettingsOpen] = useState(false);
+  const notifPrefs = useNotificationStore((state) => state.prefs);
+  const syncNotifications = useNotificationStore((state) => state.sync);
+  const updateNotificationPrefs = useNotificationStore((state) => state.updatePrefs);
 
   const loadCategories = useCallback(() => {
     const request = ++categoryRequest.current;
@@ -85,19 +147,62 @@ export default function SettingsScreen() {
       .catch(() => { if (request === categoryRequest.current) setCategoryError(true); });
   }, [categoryType, repository]);
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    setSecurityReady(false);
-    hasPin()
-      .then((pin) => {
-        if (!active) return;
-        setPinEnabled(pin);
-        setSecurityReady(true);
-      })
-      .catch(() => { if (active) showError('Pengaturan keamanan belum terbaca', 'Coba buka ulang halaman.'); });
-    loadCategories();
-    return () => { active = false; categoryRequest.current += 1; };
-  }, [loadCategories]));
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setSecurityReady(false);
+      hasPin()
+        .then((pin) => {
+          if (!active) return;
+          setPinEnabled(pin);
+          setSecurityReady(true);
+        })
+        .catch(() => { if (active) showError('Pengaturan keamanan belum terbaca', 'Coba buka ulang halaman.'); });
+      getAiProviderConfig()
+        .then((config) => { if (active) setAiConfig(config); })
+        .catch(() => { if (active) showError('Provider AI belum terbaca', 'Coba buka ulang halaman.'); });
+      void syncNotifications(repository).catch(() => undefined);
+      loadCategories();
+      return () => { active = false; categoryRequest.current += 1; };
+    }, [loadCategories, repository, syncNotifications]),
+  );
+
+  const handleThemeChange = useCallback(
+    (next: ThemeMode) => {
+      applyThemeMode(next);
+      setThemeMode(next);
+      void repository.setSetting('theme_mode', next).catch(() => undefined);
+    },
+    [repository, setThemeMode],
+  );
+
+  const saveProvider = useCallback(async (next: AiProviderConfig) => {
+    setAiProviderSaving(true);
+    try {
+      await saveAiProviderConfig(next);
+      setAiConfig(next);
+      setAiProviderOpen(false);
+      showToast('Provider AI tersimpan.');
+    } catch (error) {
+      showError('Provider belum tersimpan', error instanceof Error ? error.message : 'Coba lagi.');
+    } finally {
+      setAiProviderSaving(false);
+    }
+  }, []);
+
+  const removeProvider = useCallback(async () => {
+    setAiProviderSaving(true);
+    try {
+      await removeAiProviderConfig();
+      setAiConfig(null);
+      setAiProviderOpen(false);
+      showToast('Provider AI dihapus.', 'info');
+    } catch {
+      showError('Provider belum dihapus', 'Coba lagi.');
+    } finally {
+      setAiProviderSaving(false);
+    }
+  }, []);
 
   function confirmArchive(category: Category) {
     showConfirm({
@@ -130,10 +235,20 @@ export default function SettingsScreen() {
         try {
           if (await pickAndRestoreBackup(repository)) {
             setHideAmounts(true);
-            const restoredPrivacy = await repository.getSetting('hide_amounts').catch(() => 'true');
+            const [restoredPrivacy, restoredTheme] = await Promise.all([
+              repository.getSetting('hide_amounts').catch(() => 'true'),
+              repository.getSetting('theme_mode').catch(() => null),
+            ]);
             setHideAmounts(restoredPrivacy === 'true');
+            const nextTheme: ThemeMode =
+              restoredTheme === 'dark' || restoredTheme === 'light' || restoredTheme === 'system'
+                ? restoredTheme
+                : 'dark';
+            applyThemeMode(nextTheme);
+            setThemeMode(nextTheme);
             refresh();
             loadCategories();
+            void syncNotifications(repository).catch(() => undefined);
             showToast('Restore selesai. Semua data historis sudah tersedia.');
           }
         } catch (error) {
@@ -158,6 +273,7 @@ export default function SettingsScreen() {
         securityBusy.current = true;
         try {
           await removePin();
+          useAppStore.setState({ pinEnabled: false });
           setPinEnabled(false);
           setLocked(false);
           showToast('PIN dimatikan.', 'info');
@@ -172,166 +288,225 @@ export default function SettingsScreen() {
 
   return (
     <ScreenScaffold>
-      <PageHeader eyebrow="Aplikasi" title="Pengaturan" subtitle="Kelola rekening, kategori, privasi, data, dan preferensi." />
-
       <ScrollView
         contentInsetAdjustmentBehavior="never"
         bounces={false}
         overScrollMode="never"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[contentStyle, { paddingBottom: plainScrollPadding, gap: spacing.lg }]}
+        contentContainerStyle={[contentStyle, { paddingBottom: plainScrollPadding, gap: spacing.md }]}
       >
-        <View style={{ gap: spacing.sm }}>
-          <SectionHeading title="Rekening & saldo" />
-          <Card variant="flat">
+        <PageHeader embedded eyebrow="Aplikasi" title="Pengaturan" subtitle="Kelola tampilan, rekening, kategori, keamanan, dan data." />
+
+        <View style={{ gap: spacing.xs }}>
+          <SectionHeading title="Tampilan" />
+          <Card compact style={{ gap: spacing.xs }}>
+            <AppText variant="micro">Tema antarmuka (shadcn Dark default)</AppText>
+            <SegmentedControl items={THEME_OPTIONS} value={themeMode} onChange={handleThemeChange} label="Tema tampilan" compact />
+          </Card>
+        </View>
+
+        <View style={{ gap: spacing.xs }}>
+          <SectionHeading title="Keuangan & analisis" />
+          <Card compact style={{ paddingVertical: 4 }}>
             <SettingRow
-              icon="wallet-outline"
+              icon="wallet"
               title="Kelola semua rekening"
               subtitle="Atur saldo tiap rekening atau tambah yang baru."
               onPress={() => router.push('/accounts')}
             />
+            <View style={{ height: 1, backgroundColor: colors.borderSubtle, marginLeft: 46 }} />
+            <SettingRow
+              icon="chart-bar"
+              title="Grafik & analisis lengkap"
+              subtitle="Arus kas, Pareto 80/20, Treemap, Donut, dan Heatmap harian."
+              onPress={() => router.push('/analysis')}
+            />
+            <View style={{ height: 1, backgroundColor: colors.borderSubtle, marginLeft: 46 }} />
+            <SettingRow
+              icon={notifPrefs.enabled ? 'bell' : 'bell-off'}
+              title="Notifikasi & pengingat"
+              subtitle={summarizeNotificationPrefs(notifPrefs)}
+              onPress={() => setNotifSettingsOpen(true)}
+            />
           </Card>
         </View>
 
-        <View style={{ gap: spacing.sm }}>
+        <View style={{ gap: spacing.xs }}>
           <SectionHeading title="Kategori" />
-          <Card variant="flat">
+          <Card compact style={{ gap: spacing.sm }}>
             <ChoiceChips
               items={[{ value: 'EXPENSE', label: 'Pengeluaran' }, { value: 'INCOME', label: 'Pemasukan' }]}
               value={categoryType}
               onChange={setCategoryType}
             />
-            <View style={{ gap: spacing.xs, paddingTop: spacing.xs }}>
-              {categoryError ? <AppButton title="Muat ulang kategori" variant="secondary" onPress={loadCategories} /> : null}
+            {categoryError ? <AppButton title="Muat ulang kategori" variant="secondary" size="sm" onPress={loadCategories} /> : null}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
               {categories.map((category) => (
-                <View key={category.id} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 }}>
-                  <View style={{ width: 34, height: 34, borderRadius: radius.sm, borderCurve: 'continuous', backgroundColor: `${category.color}22`, alignItems: 'center', justifyContent: 'center' }}>
-                    <MaterialCommunityIcons name={category.icon as keyof typeof MaterialCommunityIcons.glyphMap} size={18} color={category.color} />
+                <View
+                  key={category.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingLeft: 8,
+                    paddingRight: 4,
+                    minHeight: 36,
+                    borderRadius: radius.sm,
+                    backgroundColor: colors.surfaceSecondary,
+                    borderWidth: 1,
+                    borderColor: colors.borderSubtle,
+                  }}
+                >
+                  <View style={{ width: 22, height: 22, borderRadius: 6, backgroundColor: `${category.color}24`, alignItems: 'center', justifyContent: 'center' }}>
+                    <AppIcon name={category.icon} size={13} color={category.color} />
                   </View>
-                  <AppText variant="headline" numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>{category.name}</AppText>
+                  <AppText variant="caption" numberOfLines={1} style={{ color: colors.textPrimary, fontFamily: font.medium }}>
+                    {category.name}
+                  </AppText>
                   <PressableScale
                     accessibilityRole="button"
                     accessibilityLabel={`Arsipkan ${category.name}`}
                     scaleTo={0.88}
-                    hitSlop={10}
+                    hitSlop={6}
                     onPress={() => confirmArchive(category)}
-                    style={{ width: 36, height: 36, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }}
+                    style={{ width: 26, height: 26, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }}
                   >
-                    <MaterialCommunityIcons name="archive-arrow-down-outline" size={19} color={colors.secondaryLabel} />
+                    <AppIcon name="archive" size={13} color={colors.textTertiary} />
                   </PressableScale>
                 </View>
               ))}
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Buat kategori baru"
+                scaleTo={0.96}
+                onPress={() => setSheetOpen(true)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  minHeight: 36,
+                  paddingHorizontal: spacing.sm,
+                  borderRadius: radius.sm,
+                  borderWidth: 1,
+                  borderStyle: 'dashed',
+                  borderColor: colors.accentPrimary,
+                }}
+              >
+                <AppIcon name="plus" size={14} color={colors.accentPrimary} />
+                <AppText variant="caption" style={{ color: colors.accentPrimary, fontFamily: font.semibold }}>Baru</AppText>
+              </PressableScale>
             </View>
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel="Buat kategori baru"
-              scaleTo={0.98}
-              onPress={() => setSheetOpen(true)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48, paddingHorizontal: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.separator }}
-            >
-              <MaterialCommunityIcons name="plus" size={20} color={colors.accent} />
-              <AppText variant="subhead" style={{ color: colors.accent, fontFamily: font.semibold }}>Kategori baru</AppText>
-            </PressableScale>
           </Card>
         </View>
 
-        <View style={{ gap: spacing.sm }}>
-          <SectionHeading title="Data" />
-          <Card variant="flat">
+        <View style={{ gap: spacing.xs }}>
+          <SectionHeading title="Privasi & keamanan" />
+          <Card compact style={{ paddingVertical: 4 }}>
+            <ToggleRow
+              icon={hideAmounts ? 'hidden' : 'visible'}
+              title="Sembunyikan nominal"
+              subtitle="Menyamarkan angka saldo dan transaksi di seluruh layar."
+              value={hideAmounts}
+              disabled={privacySaving}
+              onValueChange={(next) => {
+                void persistAmountPrivacy(repository, next).catch(() => {
+                  showError('Pengaturan belum tersimpan', 'Coba lagi.');
+                });
+              }}
+            />
+            <View style={{ height: 1, backgroundColor: colors.borderSubtle, marginLeft: 46 }} />
+            <ToggleRow
+              icon="lock"
+              title="Kunci PIN lokal"
+              subtitle={pinEnabled ? 'Aplikasi terkunci dengan PIN saat dibuka.' : 'Tambahkan lapisan kunci PIN 4–6 angka.'}
+              value={pinEnabled}
+              disabled={!securityReady}
+              onValueChange={togglePin}
+            />
+            {pinEnabled ? (
+              <>
+                <View style={{ height: 1, backgroundColor: colors.borderSubtle, marginLeft: 46 }} />
+                <SettingRow
+                  icon="shield"
+                  title="Ubah PIN"
+                  subtitle="Ganti PIN lokal yang aktif di perangkat ini."
+                  onPress={() => router.push('/pin-setup')}
+                />
+              </>
+            ) : null}
+          </Card>
+        </View>
+
+        <View style={{ gap: spacing.xs }}>
+          <SectionHeading title="Asisten AI & data" />
+          <Card compact style={{ paddingVertical: 4 }}>
             <SettingRow
-              icon="database-export-outline"
+              icon="bot"
+              title="Provider AI"
+              subtitle={aiConfig ? `${aiConfig.chatModel} · tersimpan di perangkat ini` : 'Atur OpenAI-compatible API key untuk tab Asisten.'}
+              onPress={() => setAiProviderOpen(true)}
+            />
+            <View style={{ height: 1, backgroundColor: colors.borderSubtle, marginLeft: 46 }} />
+            <SettingRow
+              icon="export"
               title="Export backup"
               subtitle="Buat JSON lengkap lalu simpan lewat Share Sheet."
               onPress={async () => {
                 if (dataBusy.current) return;
                 dataBusy.current = true;
-                try { await shareBackup(repository); }
-                catch (error) { showError('Backup gagal', error instanceof Error ? error.message : 'Tidak dapat membuat backup.'); }
-                finally { dataBusy.current = false; }
+                try {
+                  await shareBackup(repository);
+                } catch (error) {
+                  showError('Backup gagal', error instanceof Error ? error.message : 'Tidak dapat membuat backup.');
+                } finally {
+                  dataBusy.current = false;
+                }
               }}
             />
-            <View style={{ height: 1, backgroundColor: colors.separator, marginLeft: 56 }} />
-            <SettingRow icon="database-import-outline" title="Restore backup" subtitle="Validasi file sebelum mengganti data lokal." onPress={restore} destructive />
-          </Card>
-        </View>
-
-        <View style={{ gap: spacing.sm }}>
-          <SectionHeading title="Privasi & keamanan" />
-          <Card variant="flat">
-            <ToggleRow
-              icon="eye-off-outline"
-              title="Sembunyikan nominal"
-              subtitle="Samarkan angka keuangan di semua ringkasan."
-              value={hideAmounts}
-              disabled={privacySaving}
-              onValueChange={(value) => {
-                void persistAmountPrivacy(repository, value).catch(() => {
-                  showError('Pengaturan belum tersimpan', 'Coba lagi.');
-                });
-              }}
+            <View style={{ height: 1, backgroundColor: colors.borderSubtle, marginLeft: 46 }} />
+            <SettingRow
+              icon="import"
+              title="Restore backup"
+              subtitle="Validasi file sebelum mengganti data lokal."
+              onPress={restore}
+              destructive
             />
-            <View style={{ height: 1, backgroundColor: colors.separator, marginLeft: 56 }} />
-            <ToggleRow icon="lock-outline" title="Kunci PIN lokal" subtitle="Disimpan terenkripsi di Keychain/Keystore." value={pinEnabled} onValueChange={togglePin} disabled={!securityReady} />
           </Card>
         </View>
 
-        <View style={{ gap: spacing.sm }}>
-          <SectionHeading title="Tentang Arus" />
-          <Card variant="flat" style={{ gap: spacing.md }}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}>
-              <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <MaterialCommunityIcons name="chart-timeline-variant" size={21} color={colors.accent} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="headline">Arus</AppText>
-                <AppText variant="caption">Aplikasi pengelola kesehatan keuangan pribadi. Mencatat pemasukan, pengeluaran, utang, dan tabungan sepenuhnya di perangkatmu.</AppText>
-              </View>
-            </View>
-            <View style={{ height: 1, backgroundColor: colors.separator, marginLeft: 56 }} />
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}>
-              <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.incomeSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <MaterialCommunityIcons name="shield-lock-outline" size={21} color={colors.income} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="headline">Offline sepenuhnya</AppText>
-                <AppText variant="caption">Tanpa akun, server, analytics, atau sinkronisasi tersembunyi.</AppText>
-              </View>
-            </View>
-            <View style={{ height: 1, backgroundColor: colors.separator, marginLeft: 56 }} />
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}>
-              <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.savingsSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <MaterialCommunityIcons name="account-outline" size={21} color={colors.savings} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="headline">Pengembang</AppText>
-                <AppText variant="caption">Dirancang dan dikembangkan oleh Ramon.</AppText>
-              </View>
-            </View>
-          </Card>
-        </View>
-
-        <View style={{ gap: spacing.md }}>
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Kunci aplikasi sekarang"
-            disabled={!pinEnabled}
-            scaleTo={0.98}
-            onPress={() => setLocked(true)}
-            style={{ minHeight: 44, justifyContent: 'center' }}
-          >
-            <AppText variant="subhead" style={{ textAlign: 'center', color: pinEnabled ? colors.accent : colors.tertiaryLabel, fontFamily: font.semibold }}>
-              Kunci aplikasi sekarang
-            </AppText>
-          </PressableScale>
-          <AppText variant="caption" style={{ textAlign: 'center' }}>Arus 1.0 · © 2026 Ramon · Data milikmu, tetap di perangkatmu.</AppText>
-        </View>
+        <AppText variant="micro" style={{ textAlign: 'center', marginTop: 4 }}>
+          Arus · Pengelola keuangan pribadi offline-first
+        </AppText>
       </ScrollView>
 
       <CategorySheet
         visible={sheetOpen}
         transactionType={categoryType}
         onClose={() => setSheetOpen(false)}
-        onCreated={() => { setSheetOpen(false); loadCategories(); refresh(); }}
+        onCreated={() => {
+          setSheetOpen(false);
+          loadCategories();
+          refresh();
+          showToast('Kategori baru ditambahkan.');
+        }}
+      />
+
+      <AiProviderSheet
+        visible={aiProviderOpen}
+        initialConfig={aiConfig}
+        saving={aiProviderSaving}
+        onClose={() => setAiProviderOpen(false)}
+        onSave={saveProvider}
+        onRemove={removeProvider}
+      />
+
+      <NotificationSettingsSheet
+        visible={notifSettingsOpen}
+        prefs={notifPrefs}
+        onClose={() => setNotifSettingsOpen(false)}
+        onSave={async (next) => {
+          await updateNotificationPrefs(repository, next);
+        }}
       />
     </ScreenScaffold>
   );

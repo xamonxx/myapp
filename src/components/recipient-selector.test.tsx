@@ -1,4 +1,3 @@
-import { Switch } from 'react-native';
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useRepository } from '@/database/use-repository';
@@ -9,8 +8,6 @@ import { PressableScale } from './pressable-scale';
 import { RecipientSelector } from './recipient-selector';
 
 jest.mock('@/database/use-repository', () => ({ useRepository: jest.fn() }));
-// The switch's native view is unavailable in the Jest renderer.
-jest.mock('react-native/Libraries/Components/Switch/Switch', () => ({ __esModule: true, default: () => null }));
 jest.mock('./bottom-sheet', () => ({ BottomSheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null }));
 
 describe('pemilih penerima', () => {
@@ -63,7 +60,7 @@ describe('pemilih penerima', () => {
     await open();
     act(() => { button('Tambah penerima').props.onPress(); });
     fill();
-    act(() => { tree.root.findByType(Switch).props.onValueChange(true); });
+    act(() => { pressable('Simpan ke daftar penerima').props.onPress(); });
     repository.saveTransferRecipient.mockRejectedValueOnce(new Error('Gagal menyimpan'));
     await act(async () => { await button('Simpan dan pilih').props.onPress(); });
     expect(onChange).not.toHaveBeenCalled();

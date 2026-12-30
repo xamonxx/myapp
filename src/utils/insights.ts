@@ -44,7 +44,7 @@ export function discretionaryTotal(insights: MonthlyInsights) {
 }
 
 export function topCategory(insights: MonthlyInsights) {
-  return insights.categories.filter((item) => item.discretionary).sort((a, b) => b.amount - a.amount)[0] ?? null;
+  return insights.categories.filter((item) => item.discretionary && item.amount > 0).sort((a, b) => b.amount - a.amount)[0] ?? null;
 }
 
 /** Kategori dengan kenaikan relatif terbesar dibanding bulan lalu. */

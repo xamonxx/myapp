@@ -1,22 +1,19 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { View } from 'react-native';
 
 import type { MonthlyInsights } from '@/database/types';
-import { colors, font, radius, spacing } from '@/theme';
+import { useAppStore } from '@/stores/app-store';
+import { font, radius, spacing, useResolvedTheme, type Palette } from '@/theme';
+import type { Glyph } from '@/theme/icons';
 import { formatCompactMoney } from '@/utils/currency';
 import { discretionaryTotal, expenseTrend, fastestRising, projectedExpense, topCategory } from '@/utils/insights';
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { Card } from './card';
 import { PressableScale } from './pressable-scale';
 
-type Insight = { icon: keyof typeof MaterialCommunityIcons.glyphMap; tone: string; title: string; detail: string };
+type Insight = { icon: Glyph; tone: string; title: string; detail: string };
 
-/**
- * Satu insight paling penting untuk Ringkasan. Seluruhnya diturunkan dari
- * engine yang sudah ada — tidak ada saran yang dikarang di lapisan tampilan.
- * Mengembalikan null kalau memang belum ada yang layak dikatakan.
- */
-function pickInsight(insights: MonthlyInsights): Insight | null {
+function pickInsight(insights: MonthlyInsights, palette: Palette, hideAmounts: boolean): Insight | null {
   const rising = fastestRising(insights);
   const projection = projectedExpense(insights);
 
@@ -24,11 +21,13 @@ function pickInsight(insights: MonthlyInsights): Insight | null {
     const difference = rising.category.amount - rising.category.previousAmount;
     return {
       icon: 'trending-up',
-      tone: colors.warning,
+      tone: palette.warning,
       title: `Pengeluaran ${rising.category.name} naik ${Math.round(rising.growth * 100)}%`,
-      detail: projection > 0
-        ? `Lebih tinggi ${formatCompactMoney(difference)} dari bulan lalu. Bila polanya berlanjut, pengeluaran bulan ini menyentuh ${formatCompactMoney(projection)}.`
-        : `Lebih tinggi ${formatCompactMoney(difference)} dari bulan lalu.`,
+      detail: hideAmounts
+        ? 'Lebih tinggi dibanding bulan lalu. Buka analisis untuk rincian.'
+        : projection > 0
+          ? `Lebih tinggi ${formatCompactMoney(difference)} dari bulan lalu. Proyeksi bulan ini ${formatCompactMoney(projection)}.`
+          : `Lebih tinggi ${formatCompactMoney(difference)} dari bulan lalu.`,
     };
   }
 
@@ -36,9 +35,11 @@ function pickInsight(insights: MonthlyInsights): Insight | null {
   if (trend !== null && trend <= -0.1) {
     return {
       icon: 'trending-down',
-      tone: colors.positive,
+      tone: palette.positive,
       title: `Pengeluaran turun ${Math.round(Math.abs(trend) * 100)}% dari bulan lalu`,
-      detail: `Kalau ritme ini bertahan, bulan ini berhenti di sekitar ${formatCompactMoney(projection)}.`,
+      detail: hideAmounts
+        ? 'Ritme pengeluaran bulan ini lebih hemat dibanding bulan lalu.'
+        : `Kalau ritme ini bertahan, bulan ini berhenti di sekitar ${formatCompactMoney(projection)}.`,
     };
   }
 
@@ -46,18 +47,20 @@ function pickInsight(insights: MonthlyInsights): Insight | null {
   const discretionary = discretionaryTotal(insights);
   if (top && discretionary > 0 && top.amount / discretionary >= 0.5) {
     return {
-      icon: 'chart-donut',
-      tone: colors.info,
+      icon: 'chart-pie',
+      tone: palette.info,
       title: `${Math.round((top.amount / discretionary) * 100)}% belanjamu ada di ${top.name}`,
-      detail: 'Pengeluaran yang terpusat di satu kategori membuat anggaran mudah goyah saat kategori itu naik.',
+      detail: 'Pengeluaran yang terpusat di satu kategori membuat anggaran lebih sensitif saat kategori itu naik.',
     };
   }
 
   if (projection > 0 && insights.daysElapsed >= 5) {
     return {
-      icon: 'calendar-end',
-      tone: colors.info,
-      title: `Perkiraan pengeluaran akhir bulan ${formatCompactMoney(projection)}`,
+      icon: 'calendar-clock',
+      tone: palette.info,
+      title: hideAmounts
+        ? `Proyeksi akhir bulan dihitung dari ${insights.daysElapsed} hari berjalan`
+        : `Perkiraan pengeluaran akhir bulan ${formatCompactMoney(projection)}`,
       detail: `Dihitung dari laju ${insights.daysElapsed} hari terakhir.`,
     };
   }
@@ -66,27 +69,43 @@ function pickInsight(insights: MonthlyInsights): Insight | null {
 }
 
 export function SmartInsight({ insights, onPress }: { insights: MonthlyInsights; onPress: () => void }) {
-  const insight = pickInsight(insights);
+  const { palette } = useResolvedTheme();
+  const hideAmounts = useAppStore((state) => state.hideAmounts);
+  const insight = pickInsight(insights, palette, hideAmounts);
   if (!insight) return null;
 
   return (
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={`${insight.title}. ${insight.detail} Buka analisis.`}
-      dimTo={0.82}
+      dimTo={0.84}
       onPress={onPress}
     >
-      <Card variant="highlight" style={{ gap: spacing.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
-          <View style={{ width: 34, height: 34, borderRadius: radius.sm, borderCurve: 'continuous', backgroundColor: `${insight.tone}1F`, alignItems: 'center', justifyContent: 'center' }}>
-            <MaterialCommunityIcons name={insight.icon} size={19} color={insight.tone} />
+      <Card compact style={{ gap: spacing.xs }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: radius.sm,
+              borderCurve: 'continuous',
+              backgroundColor: `${insight.tone}1F`,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AppIcon name={insight.icon} size={16} color={insight.tone} />
           </View>
-          <AppText variant="headline" style={{ flex: 1 }}>{insight.title}</AppText>
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <AppText variant="headline" numberOfLines={2}>{insight.title}</AppText>
+            <AppText variant="caption" numberOfLines={2}>{insight.detail}</AppText>
+          </View>
+          <AppIcon name="chevron-right" size={16} color={palette.accentPrimary} />
         </View>
-        <AppText variant="subhead">{insight.detail}</AppText>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-          <AppText variant="subhead" style={{ color: colors.accentPrimary, fontFamily: font.semibold }}>Lihat analisis</AppText>
-          <MaterialCommunityIcons name="chevron-right" size={18} color={colors.accentPrimary} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingLeft: 42 }}>
+          <AppText variant="micro" style={{ color: palette.accentPrimary, fontFamily: font.semibold }}>
+            Buka analisis lengkap
+          </AppText>
         </View>
       </Card>
     </PressableScale>

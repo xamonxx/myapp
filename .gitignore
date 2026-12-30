@@ -9,11 +9,17 @@ dist/
 web-build/
 .codex-bundle-check/
 .codex-crash-audit-export/
+.codex/
+device-info/
+dist-*/
 expo-env.d.ts
 
 # Native
 .kotlin/
 *.apk
+*.aab
+*.keystore
+credentials.json
 *.orig.*
 *.jks
 *.p8
@@ -34,7 +40,9 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo

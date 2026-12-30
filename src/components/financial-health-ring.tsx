@@ -1,9 +1,14 @@
+import { useEffect } from 'react';
 import { View, type ColorValue } from 'react-native';
+import Animated, { useAnimatedProps, useSharedValue, withSpring } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
-import { colors, font, spacing } from '@/theme';
+import { colors, font, spacing, useResolvedTheme } from '@/theme';
+import { SPRING_SILK } from '@/theme/motion';
 import type { HealthStatus } from '@/utils/insights';
 import { AppText } from './app-text';
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 type FinancialHealthRingProps = {
   /** 0..100, atau null saat data belum cukup dinilai. */
@@ -14,58 +19,82 @@ type FinancialHealthRingProps = {
   thickness?: number;
 };
 
-export function FinancialHealthRing({ score, status, color, size = 108, thickness = 10 }: FinancialHealthRingProps) {
+export function FinancialHealthRing({ score, status, color, size = 96, thickness = 8 }: FinancialHealthRingProps) {
+  const { dark, palette } = useResolvedTheme();
   const center = size / 2;
-  const radius = center - thickness / 2;
-  const circumference = 2 * Math.PI * radius;
-  const progress = score === null ? 0 : Math.min(1, Math.max(0, score / 100));
+  const ringRadius = center - thickness / 2;
+  const circumference = 2 * Math.PI * ringRadius;
+  const targetProgress = score === null ? 0 : Math.min(1, Math.max(0, score / 100));
+  const animatedProgress = useSharedValue(0);
+
+  useEffect(() => {
+    animatedProgress.set(withSpring(targetProgress, SPRING_SILK));
+  }, [animatedProgress, targetProgress]);
+
+  const animatedCircleProps = useAnimatedProps(() => ({
+    strokeDashoffset: circumference * (1 - animatedProgress.get()),
+  }));
 
   return (
     <View
       accessible
       accessibilityRole="image"
-      accessibilityLabel={score === null ? `Skor kesehatan keuangan belum tersedia. ${status}` : `Skor kesehatan keuangan ${score} dari 100. ${status}`}
+      accessibilityLabel={
+        score === null
+          ? `Skor kesehatan keuangan belum tersedia. ${status}`
+          : `Skor kesehatan keuangan ${score} dari 100. ${status}`
+      }
       style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
     >
       <Svg width={size} height={size} style={{ position: 'absolute' }}>
-        <Circle cx={center} cy={center} r={radius} stroke={colors.surfaceSecondary} strokeWidth={thickness} fill="none" />
+        <Circle
+          cx={center}
+          cy={center}
+          r={ringRadius}
+          stroke={dark ? 'rgba(255, 255, 255, 0.08)' : palette.surfaceSecondary}
+          strokeWidth={thickness}
+          fill="none"
+        />
         {score === null ? null : (
-          <Circle
+          <AnimatedCircle
             cx={center}
             cy={center}
-            r={radius}
+            r={ringRadius}
             stroke={color}
             strokeWidth={thickness}
             strokeLinecap="round"
             fill="none"
             strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - progress)}
-            // Mulai dari jam 12, bukan jam 3.
+            animatedProps={animatedCircleProps}
             transform={`rotate(-90 ${center} ${center})`}
           />
         )}
       </Svg>
 
-      {/*
-        Skor dan "/100" ditumpuk, bukan berdampingan. Berdampingan, keduanya
-        membentuk satu baris lebar yang menabrak sisi kiri dan kanan cincin —
-        di dalam lingkaran, ruang yang tersedia paling sempit justru di baris
-        yang melewati titik pusat.
-      */}
       <View style={{ alignItems: 'center', paddingHorizontal: thickness }}>
         {score === null ? (
-          <AppText variant="section" style={{ color: colors.textTertiary }}>—</AppText>
+          <AppText variant="section" style={{ color: palette.textTertiary }}>
+            —
+          </AppText>
         ) : (
           <>
             <AppText
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.7}
-              style={{ fontSize: Math.round(size * 0.32), lineHeight: Math.round(size * 0.36), fontFamily: font.bold, color, fontVariant: ['tabular-nums'] }}
+              style={{
+                fontSize: Math.round(size * 0.31),
+                lineHeight: Math.round(size * 0.35),
+                fontFamily: font.bold,
+                color,
+                fontVariant: ['tabular-nums'],
+              }}
             >
               {score}
             </AppText>
-            <AppText variant="micro" style={{ marginTop: -3, color: colors.textTertiary }}>/100</AppText>
+            <AppText variant="micro" style={{ marginTop: -2, color: palette.textTertiary }}>
+              /100
+            </AppText>
           </>
         )}
       </View>
@@ -74,10 +103,11 @@ export function FinancialHealthRing({ score, status, color, size = 108, thicknes
 }
 
 export function HealthDeltaChip({ delta }: { delta: number | null }) {
+  const { palette } = useResolvedTheme();
   if (delta === null) return null;
   const rising = delta > 0;
   const flat = delta === 0;
-  const tone = flat ? colors.textSecondary : rising ? colors.positive : colors.negative;
+  const tone = flat ? palette.textSecondary : rising ? palette.positive : palette.negative;
   const label = flat ? 'Sama seperti bulan lalu' : `${rising ? '+' : ''}${delta} vs bulan lalu`;
 
   return (
@@ -85,21 +115,21 @@ export function HealthDeltaChip({ delta }: { delta: number | null }) {
       style={{
         alignSelf: 'flex-start',
         paddingHorizontal: spacing.sm,
-        minHeight: 28,
+        minHeight: 24,
         justifyContent: 'center',
-        borderRadius: 14,
-        backgroundColor: flat ? colors.surfaceSecondary : rising ? colors.positiveSoft : colors.negativeSoft,
+        borderRadius: 12,
+        backgroundColor: flat ? palette.surfaceSecondary : rising ? palette.positiveSoft : palette.negativeSoft,
+        borderWidth: 1,
+        borderColor: palette.borderSubtle,
       }}
     >
-      <AppText variant="caption" numberOfLines={1} style={{ color: tone }}>{label}</AppText>
+      <AppText variant="micro" numberOfLines={1} style={{ color: tone }}>
+        {label}
+      </AppText>
     </View>
   );
 }
 
-/**
- * Warna dibaca saat dipanggil, bukan disimpan sebagai konstanta modul, agar
- * ikut berganti ketika tema sistem berubah.
- */
 export function healthTone(status: HealthStatus) {
   if (status === 'healthy') return colors.positive;
   if (status === 'watch') return colors.warning;

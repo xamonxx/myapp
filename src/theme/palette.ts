@@ -1,33 +1,34 @@
 /**
- * Palet eksplisit untuk terang dan gelap.
+ * Palet sistem ui.shadcn.com (Zinc Neutral Dark & Crisp Light) untuk Arus.
  *
- * Sebelumnya warna permukaan diambil dari `Color.android.dynamic.*`. Di Android
- * itu bukan PlatformColor: fungsinya memanggil modul native lalu mengembalikan
- * satu string hex berdasarkan tema **pada saat properti dibaca**. Karena tema
- * dibaca di module scope, warnanya membeku pada mode saat aplikasi pertama
- * dimuat dan tidak pernah ikut berubah ketika pengguna mengganti tema sistem.
- *
- * Menetapkan palet sendiri menyelesaikan itu sekaligus memberi kendali penuh
- * atas hierarki canvas → surface → elevated → glass → selected, dan membuat
- * identitas Arus sama persis di iOS maupun Android.
+ * Menggunakan kontras monokrom zinc (#09090B → #0F0F12 → #18181B → #27272A)
+ * dengan aksen utama monokrom kontras tinggi (#FAFAFA / #18181B),
+ * hairline border 1px netral, serta warna semantik finansial yang tajam.
  */
+
+export type ThemeMode = 'dark' | 'light' | 'system';
 
 export type Palette = {
   canvas: string;
   surfacePrimary: string;
   surfaceSecondary: string;
   surfaceElevated: string;
+  surfacePressed: string;
   surfaceSelected: string;
 
   textPrimary: string;
   textSecondary: string;
   textTertiary: string;
   borderSubtle: string;
+  borderStrong: string;
+  focusRing: string;
 
   accentPrimary: string;
   accentStrong: string;
   accentSoft: string;
   onAccent: string;
+  ctaGradientStart: string;
+  ctaGradientEnd: string;
 
   positive: string;
   positiveSoft: string;
@@ -38,97 +39,114 @@ export type Palette = {
   info: string;
   infoSoft: string;
 
-  /** Material glass: isian, isian pekat, garis tepi, dan highlight atas. */
+  /** Permukaan translucent netral, garis tepi 1px, dan top-edge highlight. */
   glassFillClear: string;
   glassFill: string;
   glassFillStrong: string;
   glassBorder: string;
   edgeLight: string;
-  /** Scrim tipis di atas lapisan blur, agar teks tetap terbaca. */
   glassScrimClear: string;
   glassScrim: string;
-  /** Lapisan adaptif khusus navigasi agar tint blur Android tidak memutih. */
   navigationGlassFill: string;
+  glassGradientStart: string;
+  glassGradientMid: string;
+  glassGradientEnd: string;
 
-  /** Layar terkunci selalu gelap, apa pun tema sistemnya. */
+  /** Layar terkunci selalu gelap, apa pun tema aktifnya. */
   darkSurface: string;
   darkLabel: string;
 };
 
 export const lightPalette: Palette = {
-  canvas: '#F4F6F4',
+  canvas: '#FAFAFA',
   surfacePrimary: '#FFFFFF',
-  surfaceSecondary: '#ECEFEC',
+  surfaceSecondary: '#F4F4F5',
   surfaceElevated: '#FFFFFF',
-  surfaceSelected: 'rgba(23,121,95,0.12)',
+  surfacePressed: '#E4E4E7',
+  surfaceSelected: 'rgba(24, 24, 27, 0.06)',
 
-  textPrimary: '#14181A',
-  textSecondary: '#5B6562',
-  textTertiary: '#68726F',
-  borderSubtle: 'rgba(20,24,26,0.09)',
+  textPrimary: '#09090B',
+  textSecondary: '#52525B',
+  textTertiary: '#71717A',
+  borderSubtle: '#E4E4E7',
+  borderStrong: '#D4D4D8',
+  focusRing: 'rgba(24, 24, 27, 0.24)',
 
-  accentPrimary: '#17795F',
-  accentStrong: '#0F5B47',
-  accentSoft: 'rgba(23,121,95,0.12)',
-  onAccent: '#FFFFFF',
+  accentPrimary: '#18181B',
+  accentStrong: '#09090B',
+  accentSoft: 'rgba(24, 24, 27, 0.06)',
+  onAccent: '#FAFAFA',
+  ctaGradientStart: '#18181B',
+  ctaGradientEnd: '#18181B',
 
-  positive: '#1E7D5F',
-  positiveSoft: 'rgba(30,125,95,0.12)',
-  negative: '#B54843',
-  negativeSoft: 'rgba(192,82,77,0.12)',
-  warning: '#955D12',
-  warningSoft: 'rgba(160,101,21,0.13)',
-  info: '#34718F',
-  infoSoft: 'rgba(52,113,143,0.12)',
+  positive: '#0284C7',
+  positiveSoft: 'rgba(2, 132, 199, 0.10)',
+  negative: '#DC2626',
+  negativeSoft: 'rgba(220, 38, 38, 0.10)',
+  warning: '#D97706',
+  warningSoft: 'rgba(217, 119, 6, 0.10)',
+  info: '#2563EB',
+  infoSoft: 'rgba(37, 99, 235, 0.10)',
 
-  glassFillClear: 'rgba(255,255,255,0.36)',
-  glassFill: 'rgba(255,255,255,0.72)',
-  glassFillStrong: 'rgba(255,255,255,0.88)',
-  glassBorder: 'rgba(20,24,26,0.07)',
-  edgeLight: 'rgba(255,255,255,0.9)',
-  glassScrimClear: 'rgba(255,255,255,0.10)',
-  glassScrim: 'rgba(255,255,255,0.34)',
-  navigationGlassFill: 'rgba(244,246,244,0.58)',
+  glassFillClear: 'rgba(255, 255, 255, 0.72)',
+  glassFill: 'rgba(255, 255, 255, 0.88)',
+  glassFillStrong: 'rgba(255, 255, 255, 0.96)',
+  glassBorder: '#E4E4E7',
+  edgeLight: 'rgba(255, 255, 255, 0.92)',
+  glassScrimClear: 'rgba(250, 250, 250, 0.18)',
+  glassScrim: 'rgba(250, 250, 250, 0.56)',
+  navigationGlassFill: 'rgba(255, 255, 255, 0.90)',
+  glassGradientStart: 'rgba(9, 9, 11, 0.09)',
+  glassGradientMid: 'rgba(9, 9, 11, 0.06)',
+  glassGradientEnd: 'rgba(9, 9, 11, 0.05)',
 
-  darkSurface: '#0E1113',
-  darkLabel: '#F2F4F3',
+  darkSurface: '#09090B',
+  darkLabel: '#FAFAFA',
 };
 
 export const darkPalette: Palette = {
-  canvas: '#0D1014',
-  surfacePrimary: '#12171C',
-  surfaceSecondary: '#171D22',
-  surfaceElevated: '#1C2329',
-  surfaceSelected: 'rgba(49,199,161,0.18)',
+  canvas: '#09090B',
+  surfacePrimary: '#0F0F12',
+  surfaceSecondary: '#18181B',
+  surfaceElevated: '#1C1C21',
+  surfacePressed: '#27272A',
+  surfaceSelected: 'rgba(250, 250, 250, 0.09)',
 
-  textPrimary: '#F4F6F8',
-  textSecondary: '#A8B0B8',
-  textTertiary: '#747D86',
-  borderSubtle: 'rgba(255,255,255,0.10)',
+  textPrimary: '#FAFAFA',
+  textSecondary: '#A1A1AA',
+  textTertiary: '#71717A',
+  borderSubtle: 'rgba(255, 255, 255, 0.10)',
+  borderStrong: 'rgba(255, 255, 255, 0.18)',
+  focusRing: 'rgba(250, 250, 250, 0.30)',
 
-  accentPrimary: '#31C7A1',
-  accentStrong: '#42DAB5',
-  accentSoft: 'rgba(49,199,161,0.16)',
-  onAccent: '#04231B',
+  accentPrimary: '#FAFAFA',
+  accentStrong: '#FFFFFF',
+  accentSoft: 'rgba(250, 250, 250, 0.08)',
+  onAccent: '#09090B',
+  ctaGradientStart: '#FAFAFA',
+  ctaGradientEnd: '#FAFAFA',
 
-  positive: '#36C99B',
-  positiveSoft: 'rgba(54,201,155,0.14)',
-  negative: '#EF6B6B',
-  negativeSoft: 'rgba(239,107,107,0.14)',
-  warning: '#E6A34B',
-  warningSoft: 'rgba(230,163,75,0.15)',
-  info: '#55A9D8',
-  infoSoft: 'rgba(85,169,216,0.14)',
+  positive: '#38BDF8',
+  positiveSoft: 'rgba(56, 189, 248, 0.13)',
+  negative: '#F87171',
+  negativeSoft: 'rgba(248, 113, 113, 0.14)',
+  warning: '#FBBF24',
+  warningSoft: 'rgba(251, 191, 36, 0.14)',
+  info: '#60A5FA',
+  infoSoft: 'rgba(96, 165, 250, 0.14)',
 
-  glassFillClear: 'rgba(24,30,33,0.42)',
-  glassFill: 'rgba(28,34,37,0.72)',
-  glassFillStrong: 'rgba(26,32,35,0.9)',
-  glassBorder: 'rgba(255,255,255,0.11)',
-  edgeLight: 'rgba(255,255,255,0.08)',
-  glassScrimClear: 'rgba(10,14,16,0.14)',
-  glassScrim: 'rgba(16,21,23,0.38)',
-  navigationGlassFill: 'rgba(14,18,20,0.70)',
+  glassFillClear: 'rgba(15, 15, 18, 0.64)',
+  glassFill: 'rgba(15, 15, 18, 0.86)',
+  glassFillStrong: 'rgba(15, 15, 18, 0.94)',
+  glassBorder: 'rgba(255, 255, 255, 0.10)',
+  edgeLight: 'rgba(255, 255, 255, 0.08)',
+  glassScrimClear: 'rgba(9, 9, 11, 0.20)',
+  glassScrim: 'rgba(9, 9, 11, 0.56)',
+  navigationGlassFill: 'rgba(9, 9, 11, 0.88)',
+  glassGradientStart: 'rgba(255, 255, 255, 0.13)',
+  glassGradientMid: 'rgba(255, 255, 255, 0.08)',
+  glassGradientEnd: 'rgba(255, 255, 255, 0.05)',
 
-  darkSurface: '#0E1113',
-  darkLabel: '#F2F4F3',
+  darkSurface: '#09090B',
+  darkLabel: '#FAFAFA',
 };

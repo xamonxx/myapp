@@ -1,17 +1,23 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { Platform, TextInput, type TextStyle, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AmbientBackdrop } from '@/components/ambient-backdrop';
 import { AppButton } from '@/components/app-button';
+import { AppIcon } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
+import { GlassSurface } from '@/components/glass-surface';
 import { attemptUnlock, pinLockStatus, type PinLock } from '@/security/pin-service';
 import { useAppStore } from '@/stores/app-store';
 import { showError } from '@/stores/feedback-store';
-import { colors, radius, spacing, type } from '@/theme';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { radius, spacing, type, useResolvedTheme } from '@/theme';
 import { useMetrics } from '@/theme/responsive';
 import { digitsOnly } from '@/utils/currency';
 
-/** "1 menit 05 detik" / "28 detik" — cukup untuk hitung mundur jeda. */
+const webInputReset: TextStyle | null =
+  Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
+
 function countdown(milliseconds: number) {
   const total = Math.ceil(milliseconds / 1000);
   const minutes = Math.floor(total / 60);
@@ -20,6 +26,7 @@ function countdown(milliseconds: number) {
 }
 
 export default function UnlockScreen() {
+  const { dark, palette } = useResolvedTheme();
   const metrics = useMetrics();
   const setLocked = useAppStore((state) => state.setLocked);
   const [pin, setPin] = useState('');
@@ -39,7 +46,6 @@ export default function UnlockScreen() {
     return () => { mounted.current = false; };
   }, []);
 
-  // Jeda bertahan lintas restart, jadi statusnya dibaca ulang tiap layar dibuka.
   useEffect(() => {
     let active = true;
     pinLockStatus()
@@ -48,8 +54,6 @@ export default function UnlockScreen() {
     return () => { active = false; };
   }, []);
 
-  // Interval berhenti sendiri begitu jeda habis, jadi layar tidak terus
-  // dirender ulang setiap setengah detik selama menunggu ketikan.
   useEffect(() => {
     if (lockedUntil <= Date.now()) return;
     const timer = setInterval(() => {
@@ -60,8 +64,9 @@ export default function UnlockScreen() {
   }, [lockedUntil]);
 
   function applyLock(lock: PinLock) {
-    setClock(Date.now());
-    setLockedUntil(Date.now() + lock.lockedForMs);
+    const timestamp = Date.now();
+    setClock(timestamp);
+    setLockedUntil(timestamp + lock.lockedForMs);
     setAttemptsLeft(lock.attemptsLeft);
   }
 
@@ -79,9 +84,11 @@ export default function UnlockScreen() {
       }
       setPin('');
       applyLock(result.lock);
-      setError(result.status === 'locked'
-        ? 'Terlalu banyak percobaan. Tunggu sampai jeda selesai.'
-        : 'PIN salah. Coba lagi.');
+      setError(
+        result.status === 'locked'
+          ? 'Terlalu banyak percobaan. Tunggu sampai jeda selesai.'
+          : 'PIN salah. Coba lagi.',
+      );
     } catch (caught) {
       showError('PIN belum dapat diperiksa', caught instanceof Error ? caught.message : 'Coba buka ulang aplikasi.');
     } finally {
@@ -91,57 +98,102 @@ export default function UnlockScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.darkSurface, justifyContent: 'center' }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: spacing.xxl }}>
-      <View style={{ gap: spacing.xl, paddingHorizontal: metrics.gutter, width: '100%', maxWidth: metrics.contentMaxWidth, alignSelf: 'center' }}>
-        <View style={{ alignItems: 'center', gap: spacing.md }}>
-          <View style={{ width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-            <MaterialCommunityIcons name="lock-outline" size={26} color={colors.accent} />
+    <View style={{ flex: 1, backgroundColor: palette.canvas }}>
+      <AmbientBackdrop />
+      <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1 }}>
+        <KeyboardAwareScrollView
+          bottomOffset={spacing.xl}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: spacing.xl }}
+        >
+          <View style={{ paddingHorizontal: metrics.gutter, width: '100%', maxWidth: 420, alignSelf: 'center' }}>
+            <GlassSurface borderRadius={radius.xl} intensity="strong" style={{ padding: spacing.lg, gap: spacing.md }}>
+              <View style={{ alignItems: 'center', gap: spacing.xs }}>
+                <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+                  <AppIcon name="lock" size={20} color={palette.accentPrimary} />
+                </View>
+                <AppText variant="title" style={{ color: palette.textPrimary }}>Arus terkunci</AppText>
+                <AppText variant="caption" style={{ color: palette.textSecondary, textAlign: 'center' }}>
+                  Masukkan PIN lokal untuk membuka data keuangan.
+                </AppText>
+              </View>
+
+              {/* Visual PIN dots */}
+              <View style={{ flexDirection: 'row', justifyContent: 'center', gap: spacing.xs }}>
+                {[0, 1, 2, 3, 4, 5].map((idx) => (
+                  <View
+                    key={idx}
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 5,
+                      backgroundColor: idx < pin.length
+                        ? palette.accentPrimary
+                        : dark
+                          ? 'rgba(255,255,255,0.16)'
+                          : 'rgba(9,9,11,0.14)',
+                    }}
+                  />
+                ))}
+              </View>
+
+              <TextInput
+                ref={pinInput}
+                editable={!loading && !throttled}
+                accessibilityLabel="PIN"
+                keyboardType="number-pad"
+                inputMode="numeric"
+                secureTextEntry
+                maxLength={6}
+                value={pin}
+                onChangeText={(value) => { setPin(digitsOnly(value).slice(0, 6)); setError(null); }}
+                onSubmitEditing={unlock}
+                placeholder="••••"
+                placeholderTextColor={palette.textTertiary}
+                style={[
+                  type.title,
+                  webInputReset,
+                  {
+                    color: palette.textPrimary,
+                    textAlign: 'center',
+                    letterSpacing: 6,
+                    minHeight: 52,
+                    borderRadius: radius.md,
+                    borderCurve: 'continuous',
+                    backgroundColor: dark ? 'rgba(255,255,255,0.06)' : palette.surfaceSecondary,
+                    borderWidth: 1,
+                    borderColor: error ? palette.negative : palette.borderSubtle,
+                  },
+                ]}
+              />
+
+              {error || throttled ? (
+                <View style={{ gap: 4 }}>
+                  {error ? <AppText accessibilityRole="alert" variant="caption" style={{ textAlign: 'center', color: palette.negative }}>{error}</AppText> : null}
+                  {throttled ? (
+                    <AppText variant="micro" accessibilityLiveRegion="polite" style={{ textAlign: 'center', color: palette.textSecondary }}>
+                      {`Coba lagi dalam ${countdown(remaining)}.`}
+                    </AppText>
+                  ) : attemptsLeft !== null && attemptsLeft > 0 ? (
+                    <AppText variant="micro" style={{ textAlign: 'center', color: palette.textSecondary }}>
+                      {`Sisa ${attemptsLeft} percobaan sebelum jeda.`}
+                    </AppText>
+                  ) : null}
+                </View>
+              ) : null}
+
+              <AppButton
+                title={throttled ? `Tunggu ${countdown(remaining)}` : 'Buka dengan PIN'}
+                icon="lock"
+                loading={loading}
+                disabled={pin.length < 4 || throttled}
+                onPress={unlock}
+              />
+            </GlassSurface>
           </View>
-          <AppText variant="title" style={{ color: colors.darkLabel }}>Arus terkunci</AppText>
-          <AppText variant="subhead" style={{ color: '#BDD0C8', textAlign: 'center' }}>Masukkan PIN lokal untuk melihat data keuangan.</AppText>
-        </View>
-
-        <TextInput
-          ref={pinInput}
-          editable={!loading && !throttled}
-          accessibilityLabel="PIN"
-          keyboardType="number-pad"
-          secureTextEntry
-          maxLength={6}
-          value={pin}
-          onChangeText={(value) => { setPin(digitsOnly(value).slice(0, 6)); setError(null); }}
-          onSubmitEditing={unlock}
-          style={[type.title, { color: colors.label, textAlign: 'center', letterSpacing: 0, minHeight: 62, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: error ? colors.expense : colors.borderSubtle }]}
-        />
-
-        {error || throttled ? (
-          <View style={{ gap: spacing.xs }}>
-            {error ? <AppText accessibilityRole="alert" variant="subhead" style={{ textAlign: 'center', color: colors.expense }}>{error}</AppText> : null}
-            {throttled ? (
-              <AppText variant="caption" accessibilityLiveRegion="polite" style={{ textAlign: 'center', color: '#BDD0C8' }}>
-                {`Coba lagi dalam ${countdown(remaining)}.`}
-              </AppText>
-            ) : attemptsLeft !== null && attemptsLeft > 0 ? (
-              <AppText variant="caption" style={{ textAlign: 'center', color: '#BDD0C8' }}>
-                {`Sisa ${attemptsLeft} percobaan sebelum Arus memberi jeda.`}
-              </AppText>
-            ) : null}
-          </View>
-        ) : null}
-
-        <AppButton
-          title={throttled ? `Tunggu ${countdown(remaining)}` : 'Buka dengan PIN'}
-          variant="secondary"
-          loading={loading}
-          disabled={pin.length < 4 || throttled}
-          onPress={unlock}
-        />
-      </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
+      </SafeAreaView>
+    </View>
   );
 }

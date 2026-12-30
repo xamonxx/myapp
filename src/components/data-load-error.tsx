@@ -1,27 +1,27 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { View } from 'react-native';
 
-import { colors, radius, spacing } from '@/theme';
-import { AppText } from './app-text';
-import { PressableScale } from './pressable-scale';
+import { spacing } from '@/theme';
+import { AppIcon } from './app-icon';
+import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, useShadcnTokens } from './ui';
 
 export function DataLoadError({ onRetry }: { onRetry: () => void }) {
+  const tokens = useShadcnTokens();
   return (
-    <View style={{ minHeight: 220, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl }}>
-      <View style={{ width: 56, height: 56, borderRadius: radius.xl, borderCurve: 'continuous', backgroundColor: colors.warningSoft, alignItems: 'center', justifyContent: 'center' }}>
-        <MaterialCommunityIcons name="cloud-off-outline" size={26} color={colors.warning} />
-      </View>
-      <AppText variant="section" style={{ textAlign: 'center' }}>Data belum dapat dimuat</AppText>
-      <AppText variant="subhead" style={{ textAlign: 'center' }}>Catatan tetap aman. Coba muat ulang halaman.</AppText>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel="Muat ulang"
-        scaleTo={0.95}
-        onPress={onRetry}
-        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.lg, borderRadius: radius.full, backgroundColor: colors.accentSoft }}
-      >
-        <AppText variant="headline" style={{ color: colors.accent }}>Muat ulang</AppText>
-      </PressableScale>
+    <View style={{ paddingHorizontal: spacing.md }}>
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon" style={{ backgroundColor: tokens.warningSoft }}>
+            <AppIcon name="alert-triangle" size={20} color={tokens.warning} />
+          </EmptyMedia>
+          <EmptyTitle>Data belum dapat dimuat</EmptyTitle>
+          <EmptyDescription>Catatan tetap aman. Coba muat ulang halaman.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" size="sm" icon="refresh" onPress={onRetry}>
+            Muat ulang
+          </Button>
+        </EmptyContent>
+      </Empty>
     </View>
   );
 }

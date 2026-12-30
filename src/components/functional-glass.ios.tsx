@@ -1,9 +1,9 @@
 import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useEffect, useState, type PropsWithChildren } from 'react';
-import { AccessibilityInfo, useColorScheme, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
-import { colors, material, radius, shadows } from '@/theme';
+import { material, radius, shadows, useResolvedTheme } from '@/theme';
 
 type FunctionalGlassProps = PropsWithChildren<Omit<ViewProps, 'style'> & {
   style?: StyleProp<ViewStyle>;
@@ -17,7 +17,7 @@ type FunctionalGlassProps = PropsWithChildren<Omit<ViewProps, 'style'> & {
 
 export function FunctionalGlass({ children, style, strength = 'regular', interactive = false, blur = false, opaque = false, ...props }: FunctionalGlassProps) {
   void blur;
-  const scheme = useColorScheme();
+  const { dark, colors } = useResolvedTheme();
   const [reduceTransparency, setReduceTransparency] = useState(false);
 
   useEffect(() => {
@@ -25,8 +25,6 @@ export function FunctionalGlass({ children, style, strength = 'regular', interac
     const subscription = AccessibilityInfo.addEventListener('reduceTransparencyChanged', setReduceTransparency);
     return () => subscription.remove();
   }, []);
-
-  const dark = scheme === 'dark';
   const baseStyle: ViewStyle = {
     borderRadius: radius.lg,
     borderCurve: 'continuous',

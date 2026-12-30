@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { AppButton } from '@/components/app-button';
 import { DateField } from '@/components/date-field';
@@ -19,8 +19,11 @@ export default function AddSavingsScreen() {
   const [deadline, setDeadline] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   async function save() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await repository.addSavingsGoal({ name, targetAmount: parseMoney(amount), deadline, note });
@@ -29,6 +32,7 @@ export default function AddSavingsScreen() {
     } catch (error) {
       showError('Target belum disimpan', error instanceof Error ? error.message : 'Periksa data lalu coba lagi.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -44,6 +48,7 @@ export default function AddSavingsScreen() {
         onChangeText={setName}
         placeholder="Dana Darurat"
         autoCapitalize="words"
+        maxLength={60}
       />
 
       <MoneyInput label="Jumlah target" value={amount} onChangeText={(value) => setAmount(digitsOnly(value))} />

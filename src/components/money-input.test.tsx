@@ -1,4 +1,4 @@
-import { Text, TextInput } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MoneyInput } from './money-input';
@@ -22,6 +22,15 @@ const widthOf = (input: ReactTestInstance) => {
 };
 
 describe('MoneyInput', () => {
+  it('membedakan saldo nol dari kolom kosong saat penyesuaian', () => {
+    const onChangeText = jest.fn();
+    const input = render({ allowZero: true, value: '0', onChangeText }).root.findByType(TextInput);
+    expect(input.props.value).toBe('0');
+    input.props.onChangeText('');
+    input.props.onChangeText('0');
+    expect(onChangeText.mock.calls).toEqual([[''], ['0']]);
+  });
+
   it('stays typable before any layout event fires', () => {
     const input = render().root.findByType(TextInput);
     // Tanpa lantai perkiraan, lebarnya akan 2 px dan field praktis mati.
@@ -102,5 +111,17 @@ describe('MoneyInput', () => {
     const labels = tree.root.findAllByType(Text).map((node: ReactTestInstance) => node.props.children);
     expect(labels).toContain('LUNAS');
     expect(labels).not.toContain('Nol');
+  });
+
+  it('provides a full-width pressable area to focus the numeric input and uses numeric inputMode', () => {
+    const tree = render({ value: '' });
+    const input = tree.root.findByType(TextInput);
+    expect(input.props.inputMode).toBe('numeric');
+    const filler = tree.root.findAllByType(View).find((node: ReactTestInstance) => {
+      if (node.props.accessible !== false) return false;
+      const flat = [node.props.style].flat(Infinity).filter(Boolean) as Record<string, unknown>[];
+      return flat.some((s) => s.flex === 1);
+    });
+    expect(filler).toBeDefined();
   });
 });

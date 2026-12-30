@@ -1,5 +1,6 @@
 import * as Crypto from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
+
+import { deleteLocalSecret, getLocalSecret, setLocalSecret } from '@/services/device-secure-store';
 
 const PIN_KEY = 'arus.pin.v1';
 /** Penghitung kegagalan disimpan terpisah dari PIN-nya sendiri. */
@@ -16,8 +17,7 @@ const GUARD_KEY = 'arus.pin.guard.v1';
  */
 const FREE_ATTEMPTS = 5;
 const LOCK_STEPS_MS = [30_000, 60_000, 300_000, 900_000];
-
-const SECURE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+let unlockQueue: Promise<unknown> = Promise.resolve();
 
 type StoredPin = { salt: string; digest: string };
 type PinGuard = { failures: number; lockedUntil: number };
@@ -48,13 +48,13 @@ async function digest(pin: string, salt: string) {
 
 /**
  * Guard yang rusak atau hilang dibaca sebagai "belum ada kegagalan", bukan
- * dilempar sebagai galat: data penghitung tidak boleh menjadi jalan yang
- * mengunci pemilik keluar dari datanya sendiri.
+ * dilempar sebagai galat; namun error dari storage tetap diteruskan agar
+ * gagal baca Keychain/Keystore tidak membypass lockout.
  */
 async function readGuard(): Promise<PinGuard> {
+  const raw = await getLocalSecret(GUARD_KEY);
+  if (!raw) return { failures: 0, lockedUntil: 0 };
   try {
-    const raw = await SecureStore.getItemAsync(GUARD_KEY);
-    if (!raw) return { failures: 0, lockedUntil: 0 };
     const value = JSON.parse(raw) as Partial<PinGuard>;
     return {
       failures: Number.isSafeInteger(value?.failures) && (value.failures as number) > 0 ? (value.failures as number) : 0,
@@ -73,20 +73,20 @@ function toLock(guard: PinGuard): PinLock {
 }
 
 export async function hasPin() {
-  return (await SecureStore.getItemAsync(PIN_KEY)) !== null;
+  return (await getLocalSecret(PIN_KEY)) !== null;
 }
 
 export async function savePin(pin: string) {
   if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN harus 4–6 angka.');
   const salt = Crypto.randomUUID();
   const value: StoredPin = { salt, digest: await digest(pin, salt) };
-  await SecureStore.setItemAsync(PIN_KEY, JSON.stringify(value), SECURE_OPTIONS);
+  await setLocalSecret(PIN_KEY, JSON.stringify(value));
   // PIN baru berarti riwayat kegagalan PIN lama tidak lagi relevan.
   await clearPinFailures();
 }
 
 export async function verifyPin(pin: string) {
-  const raw = await SecureStore.getItemAsync(PIN_KEY);
+  const raw = await getLocalSecret(PIN_KEY);
   if (!raw) return false;
   const stored = parseStoredPin(raw);
   if (!/^\d{4,6}$/.test(pin)) return false;
@@ -99,7 +99,7 @@ export async function verifyPin(pin: string) {
 }
 
 export async function removePin() {
-  await SecureStore.deleteItemAsync(PIN_KEY);
+  await deleteLocalSecret(PIN_KEY);
   await clearPinFailures();
 }
 
@@ -109,7 +109,7 @@ export async function pinLockStatus(): Promise<PinLock> {
 }
 
 export async function clearPinFailures() {
-  await SecureStore.deleteItemAsync(GUARD_KEY);
+  await deleteLocalSecret(GUARD_KEY);
 }
 
 /**
@@ -117,18 +117,24 @@ export async function clearPinFailures() {
  * lalu memperbarui penghitung. Digabung di sini supaya pemanggil tidak bisa
  * lupa memasang salah satu bagiannya.
  */
-export async function attemptUnlock(pin: string): Promise<UnlockResult> {
-  const lock = toLock(await readGuard());
-  if (lock.lockedForMs > 0) return { status: 'locked', lock };
-  if (await verifyPin(pin)) {
-    await clearPinFailures();
-    return { status: 'unlocked' };
-  }
-  const guard = await readGuard();
-  const failures = guard.failures + 1;
-  const overflow = failures - FREE_ATTEMPTS;
-  const penalty = overflow > 0 ? LOCK_STEPS_MS[Math.min(overflow, LOCK_STEPS_MS.length) - 1] : 0;
-  const next: PinGuard = { failures, lockedUntil: penalty > 0 ? Date.now() + penalty : 0 };
-  await SecureStore.setItemAsync(GUARD_KEY, JSON.stringify(next), SECURE_OPTIONS);
-  return { status: 'wrong', lock: toLock(next) };
+export function attemptUnlock(pin: string): Promise<UnlockResult> {
+  const task = unlockQueue.catch(() => undefined).then(async (): Promise<UnlockResult> => {
+    const pinPresent = await hasPin();
+    if (!pinPresent) return { status: 'unlocked' };
+    const lock = toLock(await readGuard());
+    if (lock.lockedForMs > 0) return { status: 'locked', lock };
+    if (await verifyPin(pin)) {
+      await clearPinFailures();
+      return { status: 'unlocked' };
+    }
+    const guard = await readGuard();
+    const failures = guard.failures + 1;
+    const overflow = failures - FREE_ATTEMPTS;
+    const penalty = overflow > 0 ? LOCK_STEPS_MS[Math.min(overflow, LOCK_STEPS_MS.length) - 1] : 0;
+    const next: PinGuard = { failures, lockedUntil: penalty > 0 ? Date.now() + penalty : 0 };
+    await setLocalSecret(GUARD_KEY, JSON.stringify(next));
+    return { status: 'wrong', lock: toLock(next) };
+  });
+  unlockQueue = task.catch(() => undefined);
+  return task;
 }

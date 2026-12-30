@@ -1,58 +1,79 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { AppButton } from '@/components/app-button';
-import { AppText } from '@/components/app-text';
 import { FormField } from '@/components/form-field';
 import { FormScreen } from '@/components/form-screen';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui';
 import { savePin } from '@/security/pin-service';
+import { useAppStore } from '@/stores/app-store';
 import { showError } from '@/stores/feedback-store';
-import { colors } from '@/theme';
+import { useResolvedTheme } from '@/theme';
 import { digitsOnly } from '@/utils/currency';
 
 export default function PinSetupScreen() {
+  useResolvedTheme();
   const [pin, setPin] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
+  const pinTooShort = pin.length > 0 && pin.length < 4;
   const mismatch = confirmation.length >= 4 && pin !== confirmation;
 
   async function save() {
-    if (pin !== confirmation) { showError('PIN tidak sama', 'Ulangi PIN dengan angka yang sama.'); return; }
+    if (savingRef.current) return;
+    if (pin !== confirmation) {
+      showError('PIN tidak sama', 'Ulangi PIN dengan angka yang sama.');
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
-    try { await savePin(pin); router.back(); }
-    catch (error) { showError('PIN belum disimpan', error instanceof Error ? error.message : 'Coba lagi.'); }
-    finally { setSaving(false); }
+    try {
+      await savePin(pin);
+      useAppStore.setState({ pinEnabled: true });
+      router.back();
+    } catch (error) {
+      showError('PIN belum disimpan', error instanceof Error ? error.message : 'Coba lagi.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   return (
     <FormScreen
-      footer={<AppButton title="Aktifkan PIN" loading={saving} disabled={pin.length < 4 || pin !== confirmation} onPress={save} />}
+      footer={<AppButton title="Aktifkan PIN" icon="shield" loading={saving} disabled={pin.length < 4 || pin !== confirmation} onPress={save} />}
     >
-      <AppText variant="body" style={{ color: colors.secondaryLabel }}>
-        PIN 4–6 angka disimpan sebagai hash di Keychain/Keystore. Arus tidak menyimpan PIN mentah.
-      </AppText>
+      <Alert icon="shield">
+        <AlertTitle>PIN tersimpan lokal di perangkat</AlertTitle>
+        <AlertDescription>
+          PIN 4–6 angka disimpan sebagai hash di Keychain/Keystore. Arus tidak pernah menyimpan PIN mentah.
+        </AlertDescription>
+      </Alert>
 
       <FormField
         autoFocus
         label="PIN baru"
+        leftIcon="lock"
         value={pin}
         onChangeText={(value) => setPin(digitsOnly(value).slice(0, 6))}
         keyboardType="number-pad"
         secureTextEntry
         maxLength={6}
+        error={pinTooShort ? 'PIN minimal 4 angka.' : null}
       />
 
       <FormField
         label="Ulangi PIN"
+        leftIcon="shield"
         value={confirmation}
         onChangeText={(value) => setConfirmation(digitsOnly(value).slice(0, 6))}
         keyboardType="number-pad"
         secureTextEntry
         maxLength={6}
+        error={mismatch ? 'PIN belum sama.' : null}
       />
-
-      {mismatch ? <AppText variant="caption" style={{ color: colors.expense }}>PIN belum sama.</AppText> : null}
     </FormScreen>
   );
 }

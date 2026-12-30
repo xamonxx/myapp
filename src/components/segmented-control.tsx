@@ -1,67 +1,78 @@
-import { View } from 'react-native';
-
-import { colors, font, innerRadius, radius, spacing } from '@/theme';
+import { font, innerRadius, radius, spacing, useResolvedTheme } from '@/theme';
 import { useMetrics } from '@/theme/responsive';
 import { AppText } from './app-text';
 import { PressableScale } from './pressable-scale';
+import { SlidingPillTrack } from './sliding-pill-track';
 
-/** Jarak antara cangkang dan pilihan; menentukan lengkung dalamnya. */
-const PADDING = 4;
+const PADDING = 3;
 
 /**
- * Segmented control ringkas untuk pilihan pendek seperti rentang grafik.
- * Permukaan solid menjaga kontrol stabil dan mudah dibaca.
+ * Segmented control modern Vercel × Apple dengan kapsul aktif GPU-native.
  */
 export function SegmentedControl<T extends string>({
   items,
   value,
   onChange,
   label,
+  compact = false,
 }: {
   items: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
   label?: string;
+  compact?: boolean;
 }) {
+  const { palette } = useResolvedTheme();
   const metrics = useMetrics();
+  const activeIndex = Math.max(0, items.findIndex((item) => item.value === value));
+
+  const height = compact ? 30 : Math.max(36, metrics.controlHeight - PADDING * 2);
+  const outerRadius = compact ? radius.sm : radius.md;
+  const pillRadius = innerRadius(outerRadius, PADDING);
 
   return (
-    <View style={{ borderRadius: radius.md, padding: PADDING, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.borderSubtle }}>
-      <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: 'row', gap: 2 }}>
-        {items.map((item) => {
-          const selected = item.value === value;
-          return (
-            <PressableScale
-              key={item.value}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              accessibilityLabel={item.label}
-              haptic={selected ? false : 'selection'}
-              dimTo={0.7}
-              hitSlop={6}
-              containerStyle={{ flex: 1 }}
-              onPress={selected ? undefined : () => onChange(item.value)}
+    <SlidingPillTrack
+      count={items.length}
+      activeIndex={activeIndex}
+      outerRadius={outerRadius}
+      accessibilityRole="tablist"
+      accessibilityLabel={label}
+    >
+      {items.map((item) => {
+        const selected = item.value === value;
+        return (
+          <PressableScale
+            key={item.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            accessibilityLabel={item.label}
+            haptic={selected ? false : 'selection'}
+            scaleTo={0.97}
+            dimTo={0.82}
+            hitSlop={6}
+            containerStyle={{ flex: 1 }}
+            onPress={selected ? undefined : () => onChange(item.value)}
+            style={{
+              minHeight: height,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: spacing.xs,
+              borderRadius: pillRadius,
+            }}
+          >
+            <AppText
+              numberOfLines={1}
+              variant={compact ? 'micro' : 'caption'}
               style={{
-                minHeight: metrics.controlHeight - PADDING * 2,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingHorizontal: spacing.xs,
-                borderRadius: innerRadius(radius.md, PADDING),
-                borderCurve: 'continuous',
-                backgroundColor: selected ? colors.surfaceSelected : 'transparent',
+                color: selected ? palette.textPrimary : palette.textSecondary,
+                fontFamily: selected ? font.semibold : font.medium,
               }}
             >
-              <AppText
-                numberOfLines={1}
-                variant="caption"
-                style={{ color: selected ? colors.accentPrimary : colors.textSecondary, fontFamily: selected ? font.bold : font.medium }}
-              >
-                {item.label}
-              </AppText>
-            </PressableScale>
-          );
-        })}
-      </View>
-    </View>
+              {item.label}
+            </AppText>
+          </PressableScale>
+        );
+      })}
+    </SlidingPillTrack>
   );
 }

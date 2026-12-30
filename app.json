@@ -12,17 +12,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#173B30",
+        "backgroundColor": "#060608",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.xamonx.arusfinansial",
-      "blockedPermissions": [
-        "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
-      ]
+      "package": "com.xamonx.arusfinansial"
     },
     "web": {
       "output": "static",
@@ -33,7 +29,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#173B30",
+          "backgroundColor": "#060608",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76,
           "android": {
@@ -45,7 +41,33 @@
       "expo-sqlite",
       "expo-secure-store",
       "expo-sharing",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Izinkan Arus memakai mikrofon untuk merekam voice note finansial.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Izinkan Arus memilih foto struk atau bukti transfer untuk dianalisis.",
+          "cameraPermission": "Izinkan Arus memakai kamera untuk memindai struk dan bukti transfer."
+        }
+      ],
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#0070F3",
+          "defaultChannel": "arus-reminders",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

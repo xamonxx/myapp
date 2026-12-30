@@ -37,4 +37,13 @@ describe('FormField', () => {
     expect(style.minHeight).toBe(92);
     expect(style.textAlignVertical).toBe('top');
   });
+
+  it('menurunkan inputMode numeric saat keyboardType number-pad dipakai', () => {
+    act(() => {
+      tree = renderer.create(
+        <FormField label="PIN" value="" onChangeText={() => undefined} keyboardType="number-pad" secureTextEntry />,
+      );
+    });
+    expect(tree.root.findByType(TextInput).props.inputMode).toBe('numeric');
+  });
 });

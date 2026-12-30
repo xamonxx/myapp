@@ -1,5 +1,5 @@
 import { useLocalSearchParams, router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { AccountIcon } from '@/components/account-icon';
@@ -11,15 +11,17 @@ import { FinancialAmount } from '@/components/financial-amount';
 import { FieldLabel, FIELD_LABEL_GAP, FormField } from '@/components/form-field';
 import { FormScreen } from '@/components/form-screen';
 import { MoneyInput } from '@/components/money-input';
+import { Separator } from '@/components/ui';
 import type { Account, AccountType } from '@/database/types';
 import { useRepository } from '@/database/use-repository';
 import { useAppStore } from '@/stores/app-store';
 import { showConfirm, showError, showToast } from '@/stores/feedback-store';
-import { colors, spacing } from '@/theme';
+import { spacing, useResolvedTheme } from '@/theme';
 import { digitsOnly, formatMoney, parseMoney } from '@/utils/currency';
 import { todayIso } from '@/utils/date';
 
 export default function AccountDetailScreen() {
+  const { colors } = useResolvedTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const repository = useRepository();
   const refresh = useAppStore((state) => state.refresh);
@@ -30,6 +32,7 @@ export default function AccountDetailScreen() {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     repository.getAccount(id).then((row) => {
@@ -40,7 +43,7 @@ export default function AccountDetailScreen() {
       setAccount(row);
       setName(row.name);
       setType(row.type);
-      setTargetBalance(String(Math.max(0, row.balance)));
+      setTargetBalance(row.balance < 0 ? '' : String(row.balance));
     }).catch(() => showError('Rekening belum dimuat', 'Tutup halaman lalu coba lagi.'));
   }, [id, repository]);
 
@@ -53,13 +56,14 @@ export default function AccountDetailScreen() {
   const difference = account && nextBalance !== null ? nextBalance - account.balance : 0;
 
   async function save() {
-    if (!account) return;
+    if (!account || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await repository.saveAccount(account.id, {
         name,
         type,
-        targetBalance: nextBalance ?? undefined,
+        targetBalance: difference === 0 ? undefined : nextBalance ?? undefined,
         date: todayIso(),
         note,
       });
@@ -68,6 +72,7 @@ export default function AccountDetailScreen() {
     } catch (error) {
       showError('Perubahan belum disimpan', error instanceof Error ? error.message : 'Periksa data lalu coba lagi.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -125,6 +130,7 @@ export default function AccountDetailScreen() {
       <View style={{ gap: FIELD_LABEL_GAP }}>
         <MoneyInput
           label="Sesuaikan saldo menjadi"
+          allowZero
           value={targetBalance}
           onChangeText={(value) => setTargetBalance(digitsOnly(value))}
           hint={account ? `Saldo tercatat sekarang ${formatMoney(account.balance)}` : undefined}
@@ -141,6 +147,7 @@ export default function AccountDetailScreen() {
         </AppText>
       </View>
       <FormField label="Catatan opsional" value={note} onChangeText={setNote} placeholder="Contoh: cocokkan dengan mutasi bank" />
+      <Separator />
       <View style={{ gap: spacing.sm }}>
         <AppButton title="Hapus rekening" variant="destructive" loading={deleting} disabled={!account || saving} onPress={confirmDelete} />
         <AppText variant="caption" style={{ color: colors.secondaryLabel, textAlign: 'center' }}>

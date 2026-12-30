@@ -25,24 +25,30 @@ export function formatDate(value: string | null) {
 }
 
 export function formatFullDate(value: string) {
+  const parsed = new Date(`${value.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return value;
   return new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(new Date(`${value.slice(0, 10)}T00:00:00`));
+  }).format(parsed);
 }
 
 export function formatTime(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
   return new Intl.DateTimeFormat('id-ID', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
     hourCycle: 'h23',
-  }).format(new Date(value));
+  }).format(parsed);
 }
 
 export function formatDateTime(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
   return new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -52,7 +58,7 @@ export function formatDateTime(value: string) {
     minute: '2-digit',
     second: '2-digit',
     hourCycle: 'h23',
-  }).format(new Date(value));
+  }).format(parsed);
 }
 
 export function monthKey() {
@@ -62,6 +68,7 @@ export function monthKey() {
 /** Kunci bulan sebelum `key` (format YYYY-MM), menyeberangi pergantian tahun. */
 export function previousMonthKey(key = monthKey()) {
   const [year, month] = key.split('-').map(Number);
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return monthKey();
   const date = new Date(Date.UTC(year, month - 2, 1));
   return date.toISOString().slice(0, 7);
 }
@@ -69,6 +76,7 @@ export function previousMonthKey(key = monthKey()) {
 /** Rentang tanggal inklusif-eksklusif untuk satu bulan: `[awal, sebelum)`. */
 export function monthRange(key = monthKey()) {
   const [year, month] = key.split('-').map(Number);
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return monthRange(monthKey());
   return {
     start: `${key}-01`,
     end: new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10),
@@ -77,6 +85,7 @@ export function monthRange(key = monthKey()) {
 
 export function daysInMonth(key = monthKey()) {
   const [year, month] = key.split('-').map(Number);
+  if (!Number.isFinite(year) || !Number.isFinite(month)) return 30;
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 

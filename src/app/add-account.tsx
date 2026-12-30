@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { AppButton } from '@/components/app-button';
@@ -21,8 +21,11 @@ export default function AddAccountScreen() {
   const [type, setType] = useState<AccountType>('BANK');
   const [balance, setBalance] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   async function save() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await repository.addAccount({ name, type, openingBalance: parseMoney(balance) });
@@ -31,6 +34,7 @@ export default function AddAccountScreen() {
     } catch (error) {
       showError('Rekening belum ditambahkan', error instanceof Error ? error.message : 'Periksa data lalu coba lagi.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

@@ -6,6 +6,7 @@ import { evaluateBudgetHealth } from '@/utils/budget-health';
 import { normalizeRecipient } from '@/utils/recipient';
 import { daysElapsed, daysInMonth, isoDaysAgo, localTodayIso, monthKey, monthRange, previousMonthKey, shiftMonthKey } from '@/utils/date';
 import { LATEST_SCHEMA_VERSION } from './migrations';
+import { withFinanceTransaction } from './transaction';
 import type {
   Account,
   AccountType,
@@ -14,6 +15,7 @@ import type {
   CashflowPoint,
   CashflowRange,
   CategorySpend,
+  DailySpendingPoint,
   DashboardSummary,
   Debt,
   DebtPayment,
@@ -111,6 +113,19 @@ function insufficientBalanceMessage(account: { name: string; balance: number }, 
 export class FinanceRepository {
   constructor(private readonly db: SQLiteDatabase) {}
 
+  // Only the scoped repository shares this connection. Concurrent callers
+  // on the original instance still go through the database queue.
+  private transaction = (task: (db: SQLiteDatabase) => Promise<void>) =>
+    withFinanceTransaction(this.db, task);
+
+  async runAtomically(task: (repository: FinanceRepository) => Promise<void>) {
+    await this.transaction(async (db) => {
+      const scoped = new FinanceRepository(db);
+      scoped.transaction = (nested) => nested(db);
+      await task(scoped);
+    });
+  }
+
   async getSetting(key: string) {
     const row = await this.db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
     return row?.value ?? null;
@@ -128,17 +143,19 @@ export class FinanceRepository {
   }
 
   async completeOnboarding(accountName: string, openingBalance: number) {
-    if (!accountName.trim()) throw new Error('Nama rekening wajib diisi.');
-    if (!Number.isSafeInteger(openingBalance) || openingBalance < 0) throw new Error('Saldo awal tidak valid.');
+    const trimmed = accountName.trim();
+    if (!trimmed) throw new Error('Nama rekening wajib diisi.');
+    if (trimmed.length > 40) throw new Error('Nama rekening maksimal 40 karakter.');
+    assertTargetBalance(openingBalance);
     const timestamp = now();
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       const existingAccount = await transaction.getFirstAsync<{ id: string }>('SELECT id FROM accounts WHERE is_archived = 0 LIMIT 1');
       if (!existingAccount) {
         await transaction.runAsync(
           `INSERT INTO accounts (id, name, type, opening_balance, currency, created_at, updated_at)
            VALUES (?, ?, 'CASH', ?, 'IDR', ?, ?)`,
           id(),
-          accountName.trim(),
+          trimmed,
           openingBalance,
           timestamp,
           timestamp,
@@ -237,7 +254,7 @@ export class FinanceRepository {
     if (!name) throw new Error('Nama rekening wajib diisi.');
     if (name.length > 40) throw new Error('Nama rekening maksimal 40 karakter.');
     assertAccountType(input.type);
-    if (!Number.isSafeInteger(input.openingBalance) || input.openingBalance < 0) throw new Error('Saldo awal tidak valid.');
+    assertTargetBalance(input.openingBalance);
     const duplicate = await this.db.getFirstAsync<{ id: string }>(
       `SELECT id FROM accounts
        WHERE lower(replace(name, ' ', '')) = lower(replace(?, ' ', '')) AND is_archived = 0`,
@@ -302,7 +319,7 @@ export class FinanceRepository {
     if (input.targetBalance !== undefined) assertTargetBalance(input.targetBalance);
     assertDate(input.date);
     let applied = 0;
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       await this.applyAccountUpdate(transaction, accountId, input);
       if (input.targetBalance === undefined) return;
       applied = await this.applyBalanceAdjustment(transaction, { ...input, accountId, targetBalance: input.targetBalance });
@@ -360,11 +377,11 @@ export class FinanceRepository {
   async adjustAccountBalance(input: { accountId: string; targetBalance: number; date: string; note?: string }) {
     assertTargetBalance(input.targetBalance);
     assertDate(input.date);
-    // Selisih ditampung di luar callback: withExclusiveTransactionAsync hanya
+    // Selisih ditampung di luar callback: helper transaksi hanya
     // menerima callback yang mengembalikan void, jadi nilainya tidak bisa
     // dialirkan lewat return-nya.
     let applied = 0;
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       applied = await this.applyBalanceAdjustment(transaction, input);
     });
     return applied;
@@ -387,9 +404,12 @@ export class FinanceRepository {
 
   async addCategory(input: { name: string; type: TransactionType; icon: string; color: string }) {
     const name = input.name.trim();
+    const icon = input.icon.trim();
+    const color = input.color.trim();
     if (!name) throw new Error('Nama kategori wajib diisi.');
     if (name.length > 30) throw new Error('Nama kategori maksimal 30 karakter.');
-    if (!input.icon.trim() || !input.color.trim()) throw new Error('Ikon dan warna kategori wajib dipilih.');
+    if (input.type !== 'INCOME' && input.type !== 'EXPENSE') throw new Error('Jenis kategori tidak valid.');
+    if (!icon || !color) throw new Error('Ikon dan warna kategori wajib dipilih.');
     const duplicate = await this.db.getFirstAsync<{ id: string }>(
       'SELECT id FROM categories WHERE lower(name) = lower(?) AND type = ? AND is_archived = 0',
       name,
@@ -404,8 +424,8 @@ export class FinanceRepository {
       categoryId,
       name,
       input.type,
-      input.icon,
-      input.color,
+      icon,
+      color,
       timestamp,
       timestamp,
     );
@@ -419,7 +439,7 @@ export class FinanceRepository {
    */
   async archiveCategory(categoryId: string) {
     const result = await this.db.runAsync(
-      'UPDATE categories SET is_archived = 1, updated_at = ? WHERE id = ?',
+      'UPDATE categories SET is_archived = 1, updated_at = ? WHERE id = ? AND is_archived = 0',
       now(),
       categoryId,
     );
@@ -437,8 +457,9 @@ export class FinanceRepository {
    * untuk 500 baris yang langsung dibuang.
    */
   async listTransactions(filter: TransactionFilter | string = {}) {
-    const { search = '', period = null, type = 'ALL', limit = DEFAULT_TRANSACTION_LIMIT } =
+    const { search = '', period = null, type = 'ALL', limit: rawLimit = DEFAULT_TRANSACTION_LIMIT } =
       typeof filter === 'string' ? { search: filter } as TransactionFilter : filter;
+    const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? rawLimit : DEFAULT_TRANSACTION_LIMIT;
     const keyword = search.trim();
     const term = `%${escapeLike(keyword)}%`;
     const periodPrefix = period ? `${escapeLike(period)}%` : null;
@@ -506,7 +527,7 @@ export class FinanceRepository {
   }) {
     assertPositive(input.amount);
     assertDate(input.date);
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       await assertAccount(transaction, input.accountId);
       const category = await transaction.getFirstAsync<{ type: TransactionType }>(
         'SELECT type FROM categories WHERE id = ? AND is_archived = 0',
@@ -534,7 +555,7 @@ export class FinanceRepository {
     assertDate(input.date);
     if (input.sourceAccountId === input.destinationAccountId) throw new Error('Rekening asal dan tujuan harus berbeda.');
     const transferId = id();
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       const source = await getAccountLedger(transaction, input.sourceAccountId);
       const destination = await getAccountLedger(transaction, input.destinationAccountId);
       if (source.balance < input.amount) throw new Error(insufficientBalanceMessage(source, input.amount));
@@ -569,21 +590,22 @@ export class FinanceRepository {
 
   async saveTransferRecipient(input: RecipientDetails, recipientId?: string): Promise<TransferRecipient> {
     const details = normalizeRecipient(input);
-    let savedId = recipientId ?? id();
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    const targetId = recipientId?.trim() || undefined;
+    let savedId = targetId ?? id();
+    await this.transaction(async (transaction) => {
       const duplicate = await transaction.getFirstAsync<TransferRecipient & { is_archived: number }>(
         'SELECT * FROM transfer_recipients WHERE bank_name = ? AND account_number = ?',
         details.bank_name, details.account_number,
       );
-      if (duplicate && duplicate.id !== recipientId) {
-        if (!recipientId && (duplicate.is_archived === 1 || duplicate.account_holder === details.account_holder)) {
+      if (duplicate && duplicate.id !== targetId) {
+        if (!targetId && (duplicate.is_archived === 1 || duplicate.account_holder === details.account_holder)) {
           savedId = duplicate.id;
         } else {
           throw new Error('Rekening ini sudah tersimpan. Edit penerima yang ada untuk mengubah namanya.');
         }
       }
-      if (recipientId) {
-        const existing = await transaction.getFirstAsync('SELECT id FROM transfer_recipients WHERE id = ? AND is_archived = 0', recipientId);
+      if (targetId) {
+        const existing = await transaction.getFirstAsync('SELECT id FROM transfer_recipients WHERE id = ? AND is_archived = 0', targetId);
         if (!existing) throw new Error('Penerima tidak ditemukan. Pilih ulang penerima.');
       }
       const timestamp = now();
@@ -615,13 +637,14 @@ export class FinanceRepository {
     assertPositive(total);
     const details = normalizeRecipient(input.recipient);
     const transactionId = id();
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       const source = await getAccountLedger(transaction, input.sourceAccountId);
       if (source.balance < total) throw new Error(insufficientBalanceMessage(source, total));
       const category = await transaction.getFirstAsync<{ type: string }>('SELECT type FROM categories WHERE id = ? AND is_archived = 0', input.categoryId);
       if (category?.type !== 'EXPENSE') throw new Error('Pilih kategori pengeluaran untuk transfer ini.');
-      if (input.recipient.id) {
-        const saved = await transaction.getFirstAsync<TransferRecipient>('SELECT * FROM transfer_recipients WHERE id = ? AND is_archived = 0', input.recipient.id);
+      const recipientId = input.recipient.id?.trim() || null;
+      if (recipientId) {
+        const saved = await transaction.getFirstAsync<TransferRecipient>('SELECT * FROM transfer_recipients WHERE id = ? AND is_archived = 0', recipientId);
         if (!saved || saved.bank_name !== details.bank_name || saved.account_number !== details.account_number || saved.account_holder !== details.account_holder) {
           throw new Error('Data penerima berubah. Pilih ulang penerima sebelum mencatat transfer.');
         }
@@ -636,7 +659,7 @@ export class FinanceRepository {
       await transaction.runAsync(
         `INSERT INTO transfer_details (transaction_id, recipient_id, source_name, bank_name, account_number, account_holder, amount, fee)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        transactionId, input.recipient.id ?? null, source.name, details.bank_name, details.account_number, details.account_holder, input.amount, fee,
+        transactionId, recipientId, source.name, details.bank_name, details.account_number, details.account_holder, input.amount, fee,
       );
     });
     return transactionId;
@@ -779,12 +802,14 @@ export class FinanceRepository {
       current.end,
     );
 
-    const debt = debtCutoff
+    const createdCutoffIso = debtCutoff ? new Date(`${debtCutoff}T00:00:00`).toISOString() : null;
+    const debt = debtCutoff && createdCutoffIso
       ? await this.db.getFirstAsync<{ remaining: number }>(
         `SELECT COALESCE((SELECT SUM(d.principal_amount) FROM debts d WHERE d.type = 'DEBT' AND d.created_at < ?), 0)
               - COALESCE((SELECT SUM(p.amount) FROM debt_payments p JOIN debts d ON d.id = p.debt_id
-                          WHERE d.type = 'DEBT' AND p.payment_date < ?), 0) AS remaining`,
-        debtCutoff,
+                          WHERE d.type = 'DEBT' AND d.created_at < ? AND p.payment_date < ?), 0) AS remaining`,
+        createdCutoffIso,
+        createdCutoffIso,
         debtCutoff,
       )
       : await this.db.getFirstAsync<{ remaining: number }>(
@@ -827,8 +852,9 @@ export class FinanceRepository {
   async getCashflowSeries(range: CashflowRange): Promise<CashflowPoint[]> {
     const daily = range === '1B';
     const months = range === '3B' ? 3 : range === '6B' ? 6 : 12;
-    const month = monthKey();
-    const start = daily ? isoDaysAgo(29) : `${shiftMonthKey(month, -(months - 1))}-01`;
+    const today = localTodayIso();
+    const month = today.slice(0, 7);
+    const start = daily ? isoDaysAgo(29, today) : `${shiftMonthKey(month, -(months - 1))}-01`;
     const bucket = daily ? 'substr(t.date, 1, 10)' : 'substr(t.date, 1, 7)';
 
     const rows = await this.db.getAllAsync<CashflowPoint>(
@@ -839,7 +865,7 @@ export class FinanceRepository {
        WHERE t.deleted_at IS NULL AND t.date >= ? AND t.date < ?
        GROUP BY bucket
        ORDER BY bucket ASC`,
-      start, daily ? isoDaysAgo(-1) : monthRange(month).end,
+      start, daily ? isoDaysAgo(-1, today) : monthRange(month).end,
     );
 
     // Bucket kosong diisi nol. Tanpa ini, bulan tanpa transaksi hilang dari
@@ -848,7 +874,7 @@ export class FinanceRepository {
     const series: CashflowPoint[] = [];
     if (daily) {
       for (let offset = 29; offset >= 0; offset -= 1) {
-        const key = isoDaysAgo(offset);
+        const key = isoDaysAgo(offset, today);
         series.push(filled.get(key) ?? { bucket: key, income: 0, expense: 0 });
       }
     } else {
@@ -858,6 +884,47 @@ export class FinanceRepository {
       }
     }
     return series;
+  }
+
+  /** Matriks pengeluaran harian zero-filled (Sen–Min × Minggu) untuk Heatmap Analisis. */
+  async getDailySpendingHeatmap(month = monthKey()): Promise<DailySpendingPoint[]> {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Bulan harus memakai format YYYY-MM.');
+    const range = monthRange(month);
+    const rows = await this.db.getAllAsync<{ day: string; amount: number; count: number }>(
+      `SELECT substr(t.date, 1, 10) AS day,
+        COALESCE(SUM(t.amount), 0) AS amount,
+        COUNT(*) AS count
+       FROM transactions t
+       WHERE t.deleted_at IS NULL
+         AND t.type = 'EXPENSE'
+         AND t.transaction_kind NOT IN ('SAVINGS_CONTRIBUTION', 'BALANCE_ADJUSTMENT', 'TRANSFER_OUT')
+         AND t.date >= ? AND t.date < ?
+       GROUP BY day
+       ORDER BY day ASC`,
+      range.start,
+      range.end,
+    );
+
+    const byDay = new Map(rows.map((row) => [row.day, row]));
+    const [year, mon] = month.split('-').map(Number);
+    const totalDays = daysInMonth(month);
+    const firstWeekday = (new Date(Date.UTC(year, mon - 1, 1)).getUTCDay() + 6) % 7;
+
+    const cells: DailySpendingPoint[] = [];
+    for (let day = 1; day <= totalDays; day += 1) {
+      const iso = `${month}-${String(day).padStart(2, '0')}`;
+      const slot = firstWeekday + day - 1;
+      const hit = byDay.get(iso);
+      cells.push({
+        date: iso,
+        dayOfMonth: day,
+        weekday: slot % 7,
+        weekIndex: Math.floor(slot / 7),
+        amount: hit?.amount ?? 0,
+        count: hit?.count ?? 0,
+      });
+    }
+    return cells;
   }
 
   async listDebts(type?: 'DEBT' | 'RECEIVABLE') {
@@ -909,7 +976,7 @@ export class FinanceRepository {
   async payDebt(input: { debtId: string; accountId: string; amount: number; date: string; note?: string }) {
     assertPositive(input.amount);
     assertDate(input.date);
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       await assertAccount(transaction, input.accountId);
       const debt = await transaction.getFirstAsync<{ type: 'DEBT' | 'RECEIVABLE'; principal_amount: number; person_name: string }>(
         'SELECT type, principal_amount, person_name FROM debts WHERE id = ?',
@@ -970,6 +1037,20 @@ export class FinanceRepository {
     );
   }
 
+  async getSavingsLastDepositMap(): Promise<Record<string, string>> {
+    const rows = await this.db.getAllAsync<{ savings_goal_id: string; last_date: string }>(
+      `SELECT savings_goal_id, MAX(date) AS last_date
+       FROM savings_contributions
+       WHERE type = 'DEPOSIT'
+       GROUP BY savings_goal_id`,
+    );
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      if (row.last_date) map[row.savings_goal_id] = row.last_date;
+    }
+    return map;
+  }
+
   async getSavings(goalId: string) {
     const goals = await this.listSavings();
     return goals.find((item) => item.id === goalId) ?? null;
@@ -1003,7 +1084,7 @@ export class FinanceRepository {
   }) {
     assertPositive(input.amount);
     assertDate(input.date);
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       await assertAccount(transaction, input.accountId);
       const goal = await transaction.getFirstAsync<{ target_amount: number; status: string }>(
         'SELECT target_amount, status FROM savings_goals WHERE id = ?',
@@ -1065,9 +1146,13 @@ export class FinanceRepository {
   async exportBackup(): Promise<BackupPayload> {
     const tables = ['accounts', 'categories', 'transactions', 'debts', 'debt_payments', 'savings_goals', 'savings_contributions', 'settings', 'transfer_recipients', 'transfer_details'] as const;
     const data: Record<string, Record<string, unknown>[]> = {};
-    for (const table of tables) data[table] = await this.db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${table}`);
-    const migration = await this.db.getFirstAsync<{ version: number }>('SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations');
-    return { app: 'Arus', backupVersion: 1, schemaVersion: migration?.version ?? 0, createdAt: now(), currency: 'IDR', data };
+    let schemaVersion = 0;
+    await this.transaction(async (db) => {
+      for (const table of tables) data[table] = await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${table}`);
+      const migration = await db.getFirstAsync<{ version: number }>('SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations');
+      schemaVersion = migration?.version ?? 0;
+    });
+    return { app: 'Arus', backupVersion: 1, schemaVersion, createdAt: now(), currency: 'IDR', data };
   }
 
   async replaceFromBackup(payload: BackupPayload) {
@@ -1086,7 +1171,7 @@ export class FinanceRepository {
     };
     const insertOrder = ['accounts', 'categories', 'debts', 'savings_goals', 'transactions', 'debt_payments', 'savings_contributions', 'settings', 'transfer_recipients', 'transfer_details'];
     const deleteOrder = [...insertOrder].reverse();
-    await this.db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.transaction(async (transaction) => {
       for (const table of deleteOrder) await transaction.execAsync(`DELETE FROM ${table}`);
       for (const table of insertOrder) {
         const fields = columns[table];
@@ -1099,26 +1184,118 @@ export class FinanceRepository {
           );
         }
       }
+      const timestamp = now();
       await transaction.runAsync(
         `INSERT INTO settings (key, value, updated_at) VALUES ('onboarding_complete', 'true', ?)
          ON CONFLICT(key) DO UPDATE SET value = 'true', updated_at = excluded.updated_at`,
-        now(),
+        timestamp,
+      );
+      await transaction.runAsync(
+        `INSERT INTO settings (key, value, updated_at) VALUES ('default_multi_accounts_seeded', 'true', ?)
+         ON CONFLICT(key) DO UPDATE SET value = 'true', updated_at = excluded.updated_at`,
+        timestamp,
       );
     });
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 export function validateBackup(payload: unknown): asserts payload is BackupPayload {
-  if (!payload || typeof payload !== 'object') throw new Error('File backup tidak valid.');
+  if (!isPlainRecord(payload)) throw new Error('File backup tidak valid.');
   const candidate = payload as Partial<BackupPayload>;
-  if (candidate.app !== 'Arus' || candidate.backupVersion !== 1 || !candidate.data || typeof candidate.schemaVersion !== 'number' || candidate.schemaVersion > LATEST_SCHEMA_VERSION) throw new Error('Format backup tidak didukung.');
+  if (
+    candidate.app !== 'Arus'
+    || candidate.currency !== 'IDR'
+    || candidate.backupVersion !== 1
+    || !isPlainRecord(candidate.data)
+    || !Number.isSafeInteger(candidate.schemaVersion)
+    || (candidate.schemaVersion as number) < 1
+    || (candidate.schemaVersion as number) > LATEST_SCHEMA_VERSION
+  ) {
+    throw new Error('Format backup tidak didukung.');
+  }
   const required = ['accounts', 'categories', 'transactions', 'debts', 'debt_payments', 'savings_goals', 'savings_contributions', 'settings'];
   if (required.some((key) => !Array.isArray(candidate.data?.[key]))) throw new Error('Data backup tidak lengkap.');
   for (const table of ['transfer_recipients', 'transfer_details']) {
-    if ((candidate.schemaVersion >= 3 || candidate.data[table] !== undefined) && !Array.isArray(candidate.data[table])) {
+    if ((candidate.schemaVersion! >= 3 || candidate.data[table] !== undefined) && !Array.isArray(candidate.data[table])) {
       throw new Error('Data backup transfer tidak lengkap.');
     }
   }
+  for (const table of [...required, 'transfer_recipients', 'transfer_details']) {
+    const rows = candidate.data[table];
+    if (rows && rows.some((row) => !isPlainRecord(row))) {
+      throw new Error(`Backup memuat baris tidak valid pada ${table}.`);
+    }
+  }
+
+  // Validasi nominal dan jenis sebelum memeriksa relasi/ID agar error nominal tetap presisi.
+  for (const transaction of candidate.data.transactions) {
+    if (!Number.isSafeInteger(transaction.amount) || (transaction.amount as number) <= 0 || (transaction.amount as number) > MAX_AMOUNT) {
+      throw new Error('Backup memuat nominal transaksi tidak valid.');
+    }
+    if (transaction.type !== 'INCOME' && transaction.type !== 'EXPENSE') {
+      throw new Error('Backup memuat jenis transaksi tidak valid.');
+    }
+  }
+  if (candidate.data.debts.some((row) => !Number.isSafeInteger(row.principal_amount) || (row.principal_amount as number) <= 0 || (row.principal_amount as number) > MAX_AMOUNT || !['DEBT', 'RECEIVABLE'].includes(String(row.type)))) {
+    throw new Error('Backup memuat data utang tidak valid.');
+  }
+  if (candidate.data.debt_payments.some((row) => !Number.isSafeInteger(row.amount) || (row.amount as number) <= 0 || (row.amount as number) > MAX_AMOUNT)) {
+    throw new Error('Backup memuat pembayaran utang tidak valid.');
+  }
+  if (candidate.data.savings_goals.some((row) => !Number.isSafeInteger(row.target_amount) || (row.target_amount as number) <= 0 || (row.target_amount as number) > MAX_AMOUNT || !['ACTIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status)))) {
+    throw new Error('Backup memuat target tabungan tidak valid.');
+  }
+  if (candidate.data.savings_contributions.some((row) => !Number.isSafeInteger(row.amount) || (row.amount as number) <= 0 || (row.amount as number) > MAX_AMOUNT || !['DEPOSIT', 'WITHDRAWAL'].includes(String(row.type)))) {
+    throw new Error('Backup memuat kontribusi tabungan tidak valid.');
+  }
+
+  const collectUniqueIds = (table: string) => {
+    const set = new Set<string>();
+    for (const row of candidate.data?.[table] ?? []) {
+      if (typeof row.id !== 'string' || !row.id.trim() || set.has(row.id)) {
+        throw new Error(`Backup memuat ID tidak valid atau duplikat pada ${table}.`);
+      }
+      set.add(row.id);
+    }
+    return set;
+  };
+
+  for (const account of candidate.data.accounts) {
+    if (typeof account.name !== 'string' || !account.name.trim()
+      || account.currency !== 'IDR' || ![0, 1].includes(account.is_archived as number)
+      || !['CASH', 'BANK', 'EWALLET', 'OTHER'].includes(String(account.type))
+      || !Number.isSafeInteger(account.opening_balance) || (account.opening_balance as number) < 0 || (account.opening_balance as number) > MAX_AMOUNT) {
+      throw new Error('Backup memuat data rekening tidak valid.');
+    }
+  }
+  for (const category of candidate.data.categories) {
+    if (typeof category.name !== 'string' || !category.name.trim()
+      || ![0, 1].includes(category.is_archived as number) || ![0, 1].includes(category.is_system as number)
+      || !['INCOME', 'EXPENSE'].includes(String(category.type))
+      || typeof category.icon !== 'string' || typeof category.color !== 'string') {
+      throw new Error('Backup memuat data kategori tidak valid.');
+    }
+  }
+  const settingKeys = new Set<string>();
+  for (const setting of candidate.data.settings) {
+    if (typeof setting.key !== 'string' || !setting.key || settingKeys.has(setting.key) || typeof setting.value !== 'string') {
+      throw new Error('Backup memuat pengaturan tidak valid.');
+    }
+    settingKeys.add(setting.key);
+  }
+
+  const accountIds = collectUniqueIds('accounts');
+  collectUniqueIds('categories');
+  collectUniqueIds('transactions');
+  collectUniqueIds('debts');
+  const savingsIds = collectUniqueIds('savings_goals');
+  collectUniqueIds('debt_payments');
+  collectUniqueIds('savings_contributions');
+
   const recipients = candidate.data.transfer_recipients ?? [];
   const details = candidate.data.transfer_details ?? [];
   const recipientIds = new Set<unknown>();
@@ -1143,12 +1320,13 @@ export function validateBackup(payload: unknown): asserts payload is BackupPaylo
     recipientAccounts.add(key);
   }
   const transferIds = new Set<unknown>();
-  const transferLedger = new Map(candidate.data.transactions.map((row) => [row.id, row]));
+  const ledgerById = new Map(candidate.data.transactions.map((row) => [row.id, row]));
+  const categories = new Map(candidate.data.categories.map((row) => [row.id, row.type]));
   for (const row of details) {
     validateRecipientRow(row);
-    const ledger = transferLedger.get(row.transaction_id);
+    const ledger = ledgerById.get(row.transaction_id);
     if (!ledger || ledger.type !== 'EXPENSE' || ledger.transaction_kind !== 'EXTERNAL_TRANSFER'
-      || !candidate.data.categories.some((category) => category.id === ledger.category_id && category.type === 'EXPENSE')
+      || categories.get(ledger.category_id) !== 'EXPENSE'
       || ledger.reference_type !== 'EXTERNAL_TRANSFER' || ledger.reference_id !== row.transaction_id
       || typeof row.source_name !== 'string' || !row.source_name.trim() || transferIds.has(row.transaction_id)
       || (row.recipient_id != null && !recipientIds.has(row.recipient_id))
@@ -1162,22 +1340,87 @@ export function validateBackup(payload: unknown): asserts payload is BackupPaylo
   if (candidate.data.transactions.some((row) => row.transaction_kind === 'EXTERNAL_TRANSFER' && !transferIds.has(row.id))) {
     throw new Error('Backup kehilangan detail transfer.');
   }
-  for (const transaction of candidate.data.transactions) {
-    if (!Number.isSafeInteger(transaction.amount) || (transaction.amount as number) <= 0) throw new Error('Backup memuat nominal transaksi tidak valid.');
-    if (!['INCOME', 'EXPENSE', 'TRANSFER'].includes(String(transaction.type))) throw new Error('Backup memuat jenis transaksi tidak valid.');
+
+  const debts = new Map(candidate.data.debts.map((row) => [row.id, row]));
+  const linked = new Set<unknown>();
+  const paid = new Map<unknown, number>();
+  for (const debt of debts.values()) {
+    if (typeof debt.person_name !== 'string' || !debt.person_name.trim()) throw new Error('Nama utang tidak valid.');
+    if (debt.due_date != null) assertDate(debt.due_date as string);
   }
-  if (candidate.data.debts.some((row) => !Number.isSafeInteger(row.principal_amount) || (row.principal_amount as number) <= 0 || !['DEBT', 'RECEIVABLE'].includes(String(row.type)))) throw new Error('Backup memuat data utang tidak valid.');
-  if (candidate.data.debt_payments.some((row) => !Number.isSafeInteger(row.amount) || (row.amount as number) <= 0)) throw new Error('Backup memuat pembayaran utang tidak valid.');
-  if (candidate.data.savings_goals.some((row) => !Number.isSafeInteger(row.target_amount) || (row.target_amount as number) <= 0 || !['ACTIVE', 'COMPLETED', 'CANCELLED'].includes(String(row.status)))) throw new Error('Backup memuat target tabungan tidak valid.');
-  if (candidate.data.savings_contributions.some((row) => !Number.isSafeInteger(row.amount) || (row.amount as number) <= 0 || !['DEPOSIT', 'WITHDRAWAL'].includes(String(row.type)))) throw new Error('Backup memuat kontribusi tabungan tidak valid.');
-  const ids = (table: string) => new Set(candidate.data?.[table].map((row) => row.id));
-  const accountIds = ids('accounts');
-  const categoryIds = ids('categories');
-  const transactionIds = ids('transactions');
-  const debtIds = ids('debts');
-  const savingsIds = ids('savings_goals');
-  const invalidTransaction = candidate.data.transactions.some((row) => !accountIds.has(row.account_id) || (row.category_id != null && !categoryIds.has(row.category_id)));
-  const invalidDebtPayment = candidate.data.debt_payments.some((row) => !debtIds.has(row.debt_id) || !accountIds.has(row.account_id) || !transactionIds.has(row.transaction_id));
-  const invalidSavings = candidate.data.savings_contributions.some((row) => !savingsIds.has(row.savings_goal_id) || !accountIds.has(row.account_id) || !transactionIds.has(row.transaction_id));
-  if (invalidTransaction || invalidDebtPayment || invalidSavings) throw new Error('Backup memuat relasi data yang rusak.');
+  for (const goal of candidate.data.savings_goals) {
+    if (typeof goal.name !== 'string' || !goal.name.trim()) throw new Error('Nama target tidak valid.');
+    if (goal.deadline != null) assertDate(goal.deadline as string);
+  }
+  for (const row of candidate.data.debt_payments) {
+    const debt = debts.get(row.debt_id);
+    const entry = ledgerById.get(row.transaction_id);
+    const total = (paid.get(row.debt_id) ?? 0) + Number(row.amount);
+    if (!debt || !entry || linked.has(entry.id) || entry.deleted_at != null
+      || entry.transaction_kind !== (debt.type === 'DEBT' ? 'DEBT_PAYMENT' : 'RECEIVABLE_PAYMENT')
+      || entry.reference_id !== debt.id || entry.account_id !== row.account_id
+      || entry.amount !== row.amount || entry.date !== row.payment_date || total > Number(debt.principal_amount)) {
+      throw new Error('Backup memuat pembayaran yang tidak cocok dengan transaksi utang.');
+    }
+    paid.set(row.debt_id, total);
+    linked.add(entry.id);
+  }
+  for (const row of candidate.data.savings_contributions) {
+    const entry = ledgerById.get(row.transaction_id);
+    if (typeof row.savings_goal_id !== 'string' || !savingsIds.has(row.savings_goal_id)
+      || !entry || linked.has(entry.id) || entry.deleted_at != null
+      || entry.transaction_kind !== (row.type === 'DEPOSIT' ? 'SAVINGS_CONTRIBUTION' : 'SAVINGS_WITHDRAWAL')
+      || entry.reference_id !== row.savings_goal_id || entry.account_id !== row.account_id
+      || entry.amount !== row.amount || entry.date !== row.date) {
+      throw new Error('Backup memuat kontribusi yang tidak cocok dengan transaksi tabungan.');
+    }
+    linked.add(entry.id);
+  }
+
+  const transfers = new Map<string, Record<string, unknown>[]>();
+  for (const row of candidate.data.transactions) {
+    assertDate(row.date as string);
+    if (typeof row.account_id !== 'string' || !accountIds.has(row.account_id)
+      || (row.category_id != null && categories.get(row.category_id) !== row.type)) {
+      throw new Error('Backup memuat relasi rekening atau kategori yang rusak.');
+    }
+    switch (row.transaction_kind) {
+      case 'NORMAL':
+        if (!row.category_id) throw new Error('Kategori transaksi tidak tersedia.');
+        break;
+      case 'BALANCE_ADJUSTMENT':
+      case 'EXTERNAL_TRANSFER':
+        break;
+      case 'TRANSFER_IN':
+      case 'TRANSFER_OUT': {
+        if (row.reference_type !== 'TRANSFER' || typeof row.reference_id !== 'string' || !row.reference_id
+          || row.type !== (row.transaction_kind === 'TRANSFER_IN' ? 'INCOME' : 'EXPENSE')) {
+          throw new Error('Referensi transfer tidak valid.');
+        }
+        const entries = transfers.get(row.reference_id) ?? [];
+        entries.push(row);
+        transfers.set(row.reference_id, entries);
+        break;
+      }
+      case 'DEBT_PAYMENT':
+      case 'RECEIVABLE_PAYMENT':
+      case 'SAVINGS_CONTRIBUTION':
+      case 'SAVINGS_WITHDRAWAL': {
+        const expense = row.transaction_kind === 'DEBT_PAYMENT' || row.transaction_kind === 'SAVINGS_CONTRIBUTION';
+        if (!linked.has(row.id) || row.type !== (expense ? 'EXPENSE' : 'INCOME')) {
+          throw new Error('Rincian utang atau tabungan tidak cocok dengan transaksi.');
+        }
+        break;
+      }
+      default:
+        throw new Error('Jenis catatan transaksi tidak dikenal.');
+    }
+  }
+  for (const entries of transfers.values()) {
+    const [a, b] = entries;
+    if (entries.length !== 2 || a.type === b.type || a.account_id === b.account_id
+      || a.amount !== b.amount || a.date !== b.date || (a.deleted_at == null) !== (b.deleted_at == null)) {
+      throw new Error('Kedua sisi transfer dalam backup tidak cocok.');
+    }
+  }
 }

@@ -5,7 +5,8 @@ const currency = new Intl.NumberFormat('id-ID', {
 });
 
 export function formatMoney(amount: number) {
-  return currency.format(amount).replace(/\s/g, ' ');
+  const normalized = Object.is(amount, -0) ? 0 : amount;
+  return currency.format(normalized).replace(/\s/g, ' ');
 }
 
 const compactCurrency = new Intl.NumberFormat('id-ID', {
@@ -17,11 +18,12 @@ const compactCurrency = new Intl.NumberFormat('id-ID', {
 });
 
 export function formatCompactMoney(amount: number) {
+  const normalized = Object.is(amount, -0) ? 0 : amount;
   // Notasi ringkas hanya berguna untuk nominal besar. Di bawah itu ia justru
   // menghasilkan "Rp 0,0" alih-alih "Rp 0".
-  if (Math.abs(amount) < 10_000) return formatMoney(amount);
+  if (Math.abs(normalized) < 10_000) return formatMoney(normalized);
   // Sebagian mesin ICU tetap menyisakan desimal nol pada nilai bulat.
-  return compactCurrency.format(amount).replace(/,0(?=\D|$)/, '');
+  return compactCurrency.format(normalized).replace(/,0(?=\D|$)/, '').replace(/\s/g, ' ');
 }
 
 export function digitsOnly(value: string) {
@@ -50,11 +52,46 @@ export function clampAmountInput(value: string) {
   return digitsOnly(value).replace(/^0+(?=\d)/, '').slice(0, MAX_AMOUNT_DIGITS);
 }
 
+/**
+ * Mengolah perubahan teks dari input uang terformat (mis. "1.000.000").
+ * Saat pengguna menekan Backspace tepat setelah pemisah ribuan (`.`),
+ * browser/OS hanya menghapus titiknya sehingga digitnya tidak berubah.
+ * Fungsi ini mendeteksi titik yang terhapus dan ikut menghapus satu digit
+ * tepat sebelum titik tersebut.
+ */
+export function nextMoneyDigits(previousValue: string, nextDisplayText: string, allowZero = false) {
+  const prevDigits = clampAmountInput(previousValue);
+  const prevDisplay = formatMoneyInput(prevDigits);
+
+  if (
+    prevDigits.length > 0 &&
+    nextDisplayText.length === prevDisplay.length - 1 &&
+    digitsOnly(nextDisplayText) === prevDigits
+  ) {
+    let diffIndex = 0;
+    while (diffIndex < nextDisplayText.length && prevDisplay[diffIndex] === nextDisplayText[diffIndex]) {
+      diffIndex += 1;
+    }
+    if (prevDisplay[diffIndex] === '.') {
+      const digitsBefore = digitsOnly(prevDisplay.slice(0, diffIndex)).length;
+      if (digitsBefore > 0) {
+        const reduced = prevDigits.slice(0, digitsBefore - 1) + prevDigits.slice(digitsBefore);
+        const clamped = clampAmountInput(reduced);
+        return !allowZero && clamped === '0' ? '' : clamped;
+      }
+    }
+  }
+
+  const next = clampAmountInput(nextDisplayText);
+  return !allowZero && next === '0' ? '' : next;
+}
+
 export function parseMoney(value: string) {
   const digits = digitsOnly(value);
   if (!digits) return 0;
   const parsed = Number.parseInt(digits, 10);
-  return Number.isSafeInteger(parsed) ? parsed : MAX_AMOUNT;
+  if (!Number.isSafeInteger(parsed) || parsed > MAX_AMOUNT) return MAX_AMOUNT;
+  return parsed;
 }
 
 /**

@@ -1,60 +1,187 @@
-import type { MaterialCommunityIcons } from '@expo/vector-icons';
-
 /**
- * Satu tempat untuk memilih ikon.
- *
- * Sebelumnya nama glyph tersebar di belasan file, jadi maknanya ikut melenceng
- * satu per satu: tab Utang memakai `swap-horizontal` (yang dibaca "transfer"),
- * tab Pengaturan memakai `tune-variant` (yang dibaca "filter"), dan rekening
- * e-wallet memakai `cellphone` (yang dibaca "ponsel"). Dikumpulkan di sini,
- * setiap pilihan bisa diperiksa berdampingan.
+ * Satu sumber nama ikon semantik untuk seluruh aplikasi Arus.
+ * Semua dirender oleh `AppIcon` menggunakan `lucide-react-native` (SVG tajam
+ * dengan ketebalan garis seragam di iOS, Android, dan Web).
  */
-export type Glyph = keyof typeof MaterialCommunityIcons.glyphMap;
+export type AppIconName =
+  // Navigasi & Tab
+  | 'dashboard'
+  | 'transactions'
+  | 'debts'
+  | 'savings'
+  | 'assistant'
+  | 'settings'
+  // Arus uang & tren
+  | 'flow-in'
+  | 'flow-out'
+  | 'flow-transfer'
+  | 'trending-up'
+  | 'trending-down'
+  | 'arrow-up-right'
+  | 'arrow-down-left'
+  | 'arrow-down-right'
+  // Kontrol UI
+  | 'calendar'
+  | 'calendar-range'
+  | 'calendar-clock'
+  | 'chevron-down'
+  | 'chevron-up'
+  | 'chevron-left'
+  | 'chevron-right'
+  | 'close'
+  | 'clear-field'
+  | 'copy'
+  | 'search'
+  | 'plus'
+  | 'plus-circle'
+  | 'minus'
+  | 'wallet'
+  | 'visible'
+  | 'hidden'
+  | 'check'
+  | 'check-circle'
+  | 'circle'
+  | 'alert-circle'
+  | 'alert-triangle'
+  | 'info'
+  | 'equal'
+  | 'lock'
+  | 'shield'
+  | 'trash'
+  | 'archive'
+  | 'more-vertical'
+  | 'more-horizontal'
+  | 'paperclip'
+  | 'mic'
+  | 'send'
+  | 'stop'
+  | 'image'
+  | 'camera'
+  | 'upload'
+  | 'download'
+  | 'export'
+  | 'import'
+  | 'chart-bar'
+  | 'chart-pie'
+  | 'table'
+  | 'target'
+  | 'bank'
+  | 'cash'
+  | 'ewallet'
+  | 'card'
+  | 'history'
+  | 'refresh'
+  | 'clipboard-check'
+  | 'sun'
+  | 'moon'
+  | 'monitor'
+  | 'activity'
+  | 'file-search'
+  | 'file-text'
+  | 'arrow-down'
+  | 'bot'
+  | 'loader-circle'
+  | 'corner-down-left'
+  | 'bell'
+  | 'bell-ring'
+  | 'bell-off'
+  | 'check-check'
+  | 'clock'
+  | 'sliders-horizontal'
+  // Kategori
+  | 'food'
+  | 'coffee'
+  | 'shopping-cart'
+  | 'shopping-bag'
+  | 'car'
+  | 'fuel'
+  | 'home'
+  | 'zap'
+  | 'droplets'
+  | 'smartphone'
+  | 'wifi'
+  | 'heart-pulse'
+  | 'graduation-cap'
+  | 'shirt'
+  | 'dumbbell'
+  | 'film'
+  | 'gift'
+  | 'paw'
+  | 'baby'
+  | 'wrench'
+  | 'plane'
+  | 'briefcase'
+  | 'tag'
+  | 'circle-dot';
 
-/**
- * Pasangan outline/filled. Tab aktif memakai varian filled sehingga statusnya
- * punya penanda kedua di luar warna — syarat DESIGN.md §10.
- */
-export type DualIcon = { outline: Glyph; filled: Glyph };
+/** Tetap mengekspor `Glyph` sebagai alias agar tipe lama tetap kompatibel. */
+export type Glyph = AppIconName | (string & {});
 
-export const tabIcons: Record<string, DualIcon> = {
-  dashboard: { outline: 'view-dashboard-outline', filled: 'view-dashboard' },
-  transactions: { outline: 'receipt-text-outline', filled: 'receipt-text' },
-  debts: { outline: 'hand-coin-outline', filled: 'hand-coin' },
-  savings: { outline: 'piggy-bank-outline', filled: 'piggy-bank' },
-  settings: { outline: 'cog-outline', filled: 'cog' },
+export const tabIcons: Record<string, AppIconName> = {
+  dashboard: 'dashboard',
+  transactions: 'transactions',
+  debts: 'debts',
+  savings: 'savings',
+  assistant: 'assistant',
+  settings: 'settings',
 };
 
-export const fallbackTabIcon: DualIcon = { outline: 'circle-outline', filled: 'circle' };
+export const fallbackTabIcon: AppIconName = 'circle-dot';
 
-/** Arah arus uang. Satu keluarga panah dipakai di baris, kartu, dan detail. */
 export const flowIcons = {
-  in: 'arrow-bottom-left',
-  out: 'arrow-top-right',
-  transfer: 'bank-transfer',
-} as const satisfies Record<string, Glyph>;
+  in: 'flow-in',
+  out: 'flow-out',
+  transfer: 'flow-transfer',
+} as const satisfies Record<string, AppIconName>;
 
 export const uiIcons = {
-  calendar: 'calendar-outline',
-  calendarMonth: 'calendar-month-outline',
+  calendar: 'calendar',
+  calendarMonth: 'calendar-range',
   chevronDown: 'chevron-down',
   chevronUp: 'chevron-up',
   chevronLeft: 'chevron-left',
   chevronRight: 'chevron-right',
   close: 'close',
-  clearField: 'close-circle',
-  copy: 'content-copy',
-  search: 'magnify',
+  clearField: 'clear-field',
+  copy: 'copy',
+  search: 'search',
   plus: 'plus',
-  wallet: 'wallet-outline',
-  visible: 'eye-outline',
-  hidden: 'eye-off-outline',
-} as const satisfies Record<string, Glyph>;
+  wallet: 'wallet',
+  visible: 'visible',
+  hidden: 'hidden',
+} as const satisfies Record<string, AppIconName>;
 
-/** Ikon rekening per jenis, dipakai saat institusi tidak punya logo resmi. */
 export const accountIcons = {
-  CASH: 'cash-multiple',
-  EWALLET: 'wallet-bifold-outline',
-  BANK: 'bank-outline',
-  OTHER: 'wallet-outline',
-} as const satisfies Record<string, Glyph>;
+  CASH: 'cash',
+  EWALLET: 'ewallet',
+  BANK: 'bank',
+  OTHER: 'wallet',
+} as const satisfies Record<string, AppIconName>;
+
+/** Daftar ikon kategori modern untuk pemilih di CategorySheet. */
+export const CATEGORY_ICON_CHOICES: AppIconName[] = [
+  'food',
+  'coffee',
+  'shopping-cart',
+  'shopping-bag',
+  'car',
+  'fuel',
+  'home',
+  'zap',
+  'droplets',
+  'smartphone',
+  'wifi',
+  'heart-pulse',
+  'graduation-cap',
+  'shirt',
+  'dumbbell',
+  'film',
+  'gift',
+  'paw',
+  'baby',
+  'wrench',
+  'plane',
+  'cash',
+  'briefcase',
+  'trending-up',
+];

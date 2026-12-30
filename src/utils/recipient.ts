@@ -11,5 +11,8 @@ export function normalizeRecipient(input: RecipientDetails): RecipientDetails {
 }
 
 export function maskAccountNumber(value: string) {
-  return `**** ${value.slice(-4)}`;
+  const compact = value.replace(/[\s-]/g, '');
+  if (!compact) return '****';
+  if (compact.length <= 4) return `**** ${compact}`;
+  return `**** ${compact.slice(-4)}`;
 }

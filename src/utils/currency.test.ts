@@ -1,4 +1,4 @@
-import { amountProblem, clampAmountInput, digitsOnly, formatCompactMoney, formatMoney, MAX_AMOUNT, parseMoney } from './currency';
+import { amountProblem, clampAmountInput, digitsOnly, formatCompactMoney, formatMoney, MAX_AMOUNT, nextMoneyDigits, parseMoney } from './currency';
 
 describe('currency helpers', () => {
   it('keeps ledger values as positive integer rupiah', () => {
@@ -57,5 +57,13 @@ describe('batas nominal', () => {
   it('surfaces a contextual limit before the global one', () => {
     expect(amountProblem(500, { max: 300, reason: 'Melebihi sisa utang.' })).toBe('Melebihi sisa utang.');
     expect(amountProblem(200, { max: 300, reason: 'Melebihi sisa utang.' })).toBeNull();
+  });
+
+  it('deletes the preceding digit when backspace removes a thousands separator dot', () => {
+    expect(nextMoneyDigits('1000', '1000')).toBe('');
+    expect(nextMoneyDigits('1050', '1050')).toBe('50');
+    expect(nextMoneyDigits('1234567', '1.234567')).toBe('123567');
+    expect(nextMoneyDigits('', '0')).toBe('');
+    expect(nextMoneyDigits('1000', '1.0005')).toBe('10005');
   });
 });

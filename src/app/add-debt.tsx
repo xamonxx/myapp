@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { AppButton } from '@/components/app-button';
 import { ChoiceChips } from '@/components/choice-chips';
@@ -21,8 +21,11 @@ export default function AddDebtScreen() {
   const [dueDate, setDueDate] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   async function save() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await repository.addDebt({ personName, type, amount: parseMoney(amount), dueDate, note });
@@ -31,6 +34,7 @@ export default function AddDebtScreen() {
     } catch (error) {
       showError('Catatan belum disimpan', error instanceof Error ? error.message : 'Periksa data lalu coba lagi.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -52,6 +56,7 @@ export default function AddDebtScreen() {
         onChangeText={setPersonName}
         placeholder="Nama orang"
         autoCapitalize="words"
+        maxLength={80}
       />
 
       <MoneyInput label="Nominal awal" value={amount} onChangeText={(value) => setAmount(digitsOnly(value))} />

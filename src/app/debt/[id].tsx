@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { AppButton } from '@/components/app-button';
@@ -16,15 +16,17 @@ import { FormScreen } from '@/components/form-screen';
 import { LoadingSkeleton } from '@/components/loading-skeleton';
 import { MoneyInput, type AmountShortcut } from '@/components/money-input';
 import { ScreenScaffold } from '@/components/screen-scaffold';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui';
 import type { Account, Debt, DebtPayment } from '@/database/types';
 import { useRepository } from '@/database/use-repository';
 import { useAppStore } from '@/stores/app-store';
 import { showError, showToast } from '@/stores/feedback-store';
-import { colors, spacing } from '@/theme';
+import { spacing, useResolvedTheme } from '@/theme';
 import { amountProblem, digitsOnly, formatCompactMoney, formatMoney, parseMoney } from '@/utils/currency';
 import { formatDate, formatFullDate, formatTime, todayIso } from '@/utils/date';
 
 export default function DebtDetailScreen() {
+  const { colors } = useResolvedTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const repository = useRepository();
@@ -37,12 +39,16 @@ export default function DebtDetailScreen() {
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const loadDetail = useCallback(() => {
+    const seq = (loadSeqRef.current += 1);
     setLoadState('loading');
     Promise.all([repository.getDebt(id), repository.listDebtPayments(id), repository.listAccounts()])
       .then(([debtRow, paymentRows, accountRows]) => {
+        if (seq !== loadSeqRef.current) return;
         setDebt(debtRow);
         setPayments(paymentRows);
         setAccounts(accountRows);
@@ -52,11 +58,14 @@ export default function DebtDetailScreen() {
         setAccountId(suggestedAccount?.id ?? accountRows[0]?.id ?? '');
         setLoadState('ready');
       })
-      .catch(() => setLoadState('error'));
+      .catch(() => {
+        if (seq === loadSeqRef.current) setLoadState('error');
+      });
   }, [id, repository]);
   useEffect(loadDetail, [loadDetail]);
 
   async function pay() {
+    if (savingRef.current) return;
     const paymentAmount = parseMoney(amount);
     const paymentAccount = accounts.find((account) => account.id === accountId);
     if (debt?.type === 'DEBT' && paymentAccount && paymentAccount.balance < paymentAmount) {
@@ -70,6 +79,7 @@ export default function DebtDetailScreen() {
       );
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       await repository.payDebt({ debtId: id, accountId, amount: paymentAmount, date, note });
@@ -79,6 +89,7 @@ export default function DebtDetailScreen() {
     } catch (error) {
       showError('Pembayaran belum disimpan', error instanceof Error ? error.message : 'Periksa data lalu coba lagi.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -161,14 +172,17 @@ export default function DebtDetailScreen() {
               <View style={{ gap: spacing.xs }}>
                 <AppText variant="caption">Saldo {selectedAccount.name}: <FinancialAmount value={selectedAccount.balance} variant="caption" /></AppText>
                 {insufficientBalance ? (
-                  <AppText variant="caption" selectable style={{ color: colors.expense }}>
-                    {selectedAccount.balance <= 0
-                      ? `Saldo ${selectedAccount.name} kosong dan tidak dapat digunakan untuk membayar utang.`
-                      : `Saldo kurang ${formatMoney(entered - selectedAccount.balance)} untuk pembayaran ini.`}
-                    {sufficientAccounts.length
-                      ? ` Pilih ${sufficientAccounts.map((account) => account.name).join(', ')}.`
-                      : ' Tidak ada rekening lain dengan saldo yang mencukupi.'}
-                  </AppText>
+                  <Alert variant="destructive" icon="alert-circle">
+                    <AlertTitle>Saldo rekening kurang</AlertTitle>
+                    <AlertDescription selectable>
+                      {selectedAccount.balance <= 0
+                        ? `Saldo ${selectedAccount.name} kosong dan tidak dapat digunakan untuk membayar utang.`
+                        : `Saldo kurang ${formatMoney(entered - selectedAccount.balance)} untuk pembayaran ini.`}
+                      {sufficientAccounts.length
+                        ? ` Pilih ${sufficientAccounts.map((account) => account.name).join(', ')}.`
+                        : ' Tidak ada rekening lain dengan saldo yang mencukupi.'}
+                    </AlertDescription>
+                  </Alert>
                 ) : owed && entered > 0 ? (
                   <AppText variant="caption" style={{ color: colors.income }}>
                     Saldo mencukupi · sisa setelah pembayaran {formatMoney(selectedAccount.balance - entered)}.

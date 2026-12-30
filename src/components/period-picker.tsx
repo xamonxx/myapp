@@ -1,20 +1,17 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { colors, font, radius, spacing } from '@/theme';
+import { font, radius, spacing, useResolvedTheme } from '@/theme';
 import { uiIcons } from '@/theme/icons';
 import { formatMonthLabel, formatMonthShort, monthKey } from '@/utils/date';
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { BottomSheet } from './bottom-sheet';
 import { PressableScale } from './pressable-scale';
 
-/** Semua pilihan di dalam sheet memakai lengkung yang sama agar terbaca satu sistem. */
-const OPTION_RADIUS = 14;
-
+const OPTION_RADIUS = 12;
 const MONTHS = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0'));
 
-/** `YYYY` untuk setahun penuh, `YYYY-MM` untuk sebulan, null untuk seluruh waktu. */
 export function periodLabel(period: string | null) {
   if (!period) return 'Seluruh waktu';
   if (period.length === 4) return `Tahun ${period}`;
@@ -24,17 +21,15 @@ export function periodLabel(period: string | null) {
 type PeriodPickerProps = {
   value: string | null;
   onChange: (period: string | null) => void;
-  /** Bulan yang benar-benar punya catatan, dari `listTransactionMonths()`. */
   available: string[];
 };
 
 export function PeriodPicker({ value, onChange, available }: PeriodPickerProps) {
+  const { colors } = useResolvedTheme();
   const [open, setOpen] = useState(false);
   const currentYear = monthKey().slice(0, 4);
   const [year, setYear] = useState(() => (value ? value.slice(0, 4) : currentYear));
 
-  // Tahun yang ditawarkan berasal dari data, ditambah tahun berjalan supaya
-  // pengguna baru tetap punya pilihan yang masuk akal.
   const years = useMemo(() => {
     const set = new Set(available.map((month) => month.slice(0, 4)));
     set.add(currentYear);
@@ -53,23 +48,26 @@ export function PeriodPicker({ value, onChange, available }: PeriodPickerProps) 
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={`Periode: ${periodLabel(value)}. Ubah periode.`}
-        dimTo={0.75}
+        dimTo={0.78}
         onPress={() => { setYear(value ? value.slice(0, 4) : currentYear); setOpen(true); }}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           gap: spacing.xs,
-          minHeight: 44,
-          paddingHorizontal: spacing.md,
-          borderRadius: radius.full,
+          minHeight: 36,
+          paddingHorizontal: spacing.sm,
+          borderRadius: radius.sm,
+          borderCurve: 'continuous',
           backgroundColor: value ? colors.surfaceSelected : colors.surfaceSecondary,
+          borderWidth: 1,
+          borderColor: value ? colors.accentPrimary : colors.borderSubtle,
         }}
       >
-        <MaterialCommunityIcons name={uiIcons.calendarMonth} size={17} color={value ? colors.accentPrimary : colors.textSecondary} />
-        <AppText variant="subhead" numberOfLines={1} style={{ color: value ? colors.accentPrimary : colors.textSecondary, fontFamily: font.semibold }}>
+        <AppIcon name={uiIcons.calendarMonth} size={15} color={value ? colors.accentPrimary : colors.textSecondary} />
+        <AppText variant="caption" numberOfLines={1} style={{ color: value ? colors.accentPrimary : colors.textSecondary, fontFamily: font.semibold }}>
           {periodLabel(value)}
         </AppText>
-        <MaterialCommunityIcons name={uiIcons.chevronDown} size={17} color={value ? colors.accentPrimary : colors.textSecondary} />
+        <AppIcon name={uiIcons.chevronDown} size={15} color={value ? colors.accentPrimary : colors.textSecondary} />
       </PressableScale>
 
       <BottomSheet visible={open} title="Pilih periode" onClose={() => setOpen(false)}>
@@ -78,18 +76,20 @@ export function PeriodPicker({ value, onChange, available }: PeriodPickerProps) 
           accessibilityState={{ selected: value === null }}
           onPress={() => choose(null)}
           style={{
-            minHeight: 48,
+            minHeight: 44,
             justifyContent: 'center',
             paddingHorizontal: spacing.md,
             borderRadius: OPTION_RADIUS,
             backgroundColor: value === null ? colors.surfaceSelected : colors.surfaceSecondary,
+            borderWidth: 1,
+            borderColor: value === null ? colors.accentPrimary : colors.borderSubtle,
           }}
         >
           <AppText variant="headline" style={{ color: value === null ? colors.accentPrimary : colors.textPrimary }}>Seluruh waktu</AppText>
         </PressableScale>
 
-        <View style={{ gap: spacing.sm }}>
-          <AppText variant="caption" style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>Tahun</AppText>
+        <View style={{ gap: spacing.xs }}>
+          <AppText variant="micro" style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>Tahun</AppText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.xs }}>
             {years.map((item) => {
               const selected = item === year;
@@ -98,17 +98,20 @@ export function PeriodPicker({ value, onChange, available }: PeriodPickerProps) 
                   key={item}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`Tahun ${item}`}
                   onPress={() => setYear(item)}
                   style={{
-                    minHeight: 44,
-                    justifyContent: 'center',
+                    minHeight: 36,
                     paddingHorizontal: spacing.md,
+                    justifyContent: 'center',
                     borderRadius: OPTION_RADIUS,
                     backgroundColor: selected ? colors.accentPrimary : colors.surfaceSecondary,
+                    borderWidth: 1,
+                    borderColor: selected ? colors.accentPrimary : colors.borderSubtle,
                   }}
                 >
-                  <AppText variant="subhead" style={{ fontFamily: font.semibold, color: selected ? colors.onAccent : colors.textSecondary }}>{item}</AppText>
+                  <AppText variant="caption" style={{ color: selected ? colors.onAccent : colors.textPrimary, fontFamily: font.semibold }}>
+                    {item}
+                  </AppText>
                 </PressableScale>
               );
             })}
@@ -118,56 +121,57 @@ export function PeriodPicker({ value, onChange, available }: PeriodPickerProps) 
         <PressableScale
           accessibilityRole="button"
           accessibilityState={{ selected: value === year }}
-          accessibilityLabel={`Seluruh tahun ${year}`}
           onPress={() => choose(year)}
           style={{
-            minHeight: 44,
+            minHeight: 42,
             justifyContent: 'center',
             paddingHorizontal: spacing.md,
             borderRadius: OPTION_RADIUS,
-            backgroundColor: value === year ? colors.surfaceSelected : 'transparent',
+            backgroundColor: value === year ? colors.surfaceSelected : colors.surfaceSecondary,
             borderWidth: 1,
-            borderColor: colors.borderSubtle,
+            borderColor: value === year ? colors.accentPrimary : colors.borderSubtle,
           }}
         >
-          <AppText variant="subhead" style={{ fontFamily: font.semibold, color: value === year ? colors.accentPrimary : colors.textSecondary }}>
-            Seluruh tahun {year}
+          <AppText variant="subhead" style={{ color: value === year ? colors.accentPrimary : colors.textPrimary, fontFamily: font.semibold }}>
+            Sepanjang tahun {year}
           </AppText>
         </PressableScale>
 
-        <View style={{ gap: spacing.sm }}>
-          <AppText variant="caption" style={{ textTransform: 'uppercase', letterSpacing: 0.5 }}>Bulan</AppText>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        <View style={{ gap: spacing.xs }}>
+          <AppText variant="micro" style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>Bulan di {year}</AppText>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
             {MONTHS.map((month) => {
-              const period = `${year}-${month}`;
-              const selected = value === period;
-              // Bulan tanpa catatan tetap bisa dipilih, tapi ditandai lebih
-              // redup supaya pengguna tahu di mana datanya berada.
-              const hasData = recorded.has(period);
+              const key = `${year}-${month}`;
+              const selected = value === key;
+              const hasData = recorded.has(key);
               return (
-                <View key={period} style={{ width: '25%', padding: 3 }}>
-                  <PressableScale
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`${formatMonthLabel(period)}${hasData ? '' : ', tanpa catatan'}`}
-                    hitSlop={0}
-                    onPress={() => choose(period)}
-                    containerStyle={{ flex: 1 }}
+                <PressableScale
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  containerStyle={{ width: '22.5%', flexGrow: 1 }}
+                  onPress={() => choose(key)}
+                  style={{
+                    minHeight: 40,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: OPTION_RADIUS,
+                    backgroundColor: selected ? colors.accentPrimary : colors.surfaceSecondary,
+                    borderWidth: 1,
+                    borderColor: selected ? colors.accentPrimary : hasData ? colors.borderStrong : colors.borderSubtle,
+                    opacity: hasData || selected ? 1 : 0.52,
+                  }}
+                >
+                  <AppText
+                    variant="caption"
                     style={{
-                      minHeight: 44,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: OPTION_RADIUS,
-                      borderCurve: 'continuous',
-                      backgroundColor: selected ? colors.accentPrimary : colors.surfaceSecondary,
-                      opacity: selected || hasData ? 1 : 0.45,
+                      color: selected ? colors.onAccent : colors.textPrimary,
+                      fontFamily: selected || hasData ? font.semibold : font.regular,
                     }}
                   >
-                    <AppText variant="subhead" style={{ fontFamily: selected ? font.bold : font.medium, color: selected ? colors.onAccent : colors.textPrimary }}>
-                      {formatMonthShort(period)}
-                    </AppText>
-                  </PressableScale>
-                </View>
+                    {formatMonthShort(key)}
+                  </AppText>
+                </PressableScale>
               );
             })}
           </View>

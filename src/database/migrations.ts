@@ -1,5 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { withFinanceTransaction } from './transaction';
+
 const migrations = [
   {
     version: 1,
@@ -200,7 +202,7 @@ export async function migrateDatabase(db: SQLiteDatabase) {
   // Migration SQL is intentionally idempotent. Re-running it repairs databases
   // left half-created by an interrupted first launch without deleting user data.
   for (const migration of migrations) {
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await withFinanceTransaction(db, async (transaction) => {
       await transaction.execAsync(migration.sql);
       await transaction.runAsync(
         `INSERT INTO schema_migrations (version, migration_name, applied_at) VALUES (?, ?, ?)

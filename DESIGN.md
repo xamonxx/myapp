@@ -135,6 +135,7 @@ No perpetual animation, glowing loops, parallax, or ornamental motion. Motion co
 - No excessive glassmorphism, gradients, pills, oversized cards, or decorative empty space.
 - No giant decorative circles, playful illustrations, emojis, or fake institution logos.
 - No generic three-card row or identical elevation for every surface.
+- No sparkle / star AI cliché icons (`Sparkles`, four-point stars, `✨`, or similar decorative AI glyphs) anywhere in the UI; use neutral functional icons (`bot`, `assistant`, `MessageSquareText`) instead.
 - No hidden, renamed, merged, or removed major feature.
 - No ambiguous money movement, duplicate savings money, silent negative balances, or transfer that changes net worth.
 - No lorem ipsum, fake percentages, or generic foreign account names.

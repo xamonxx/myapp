@@ -1,87 +1,119 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { View, type ColorValue } from 'react-native';
 
 import type { FinancialInsights } from '@/database/types';
-import { colors, font, radius, spacing } from '@/theme';
+import { font, radius, spacing, useResolvedTheme, type Palette } from '@/theme';
+import type { Glyph } from '@/theme/icons';
 import { useMetrics } from '@/theme/responsive';
 import { evaluateHealth, type HealthStatus } from '@/utils/insights';
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { Card } from './card';
+import { AnimatedChevron, CollapsibleContent } from './collapsible';
 import { PressableScale } from './pressable-scale';
 import { ProgressBar } from './progress-bar';
 
-type Tone = { accent: ColorValue; soft: ColorValue; icon: keyof typeof MaterialCommunityIcons.glyphMap; badge: string };
+type Tone = { accent: ColorValue; soft: ColorValue; icon: Glyph; badge: string };
 
-// Dibaca saat render agar warnanya ikut tema sistem.
-function toneFor(status: HealthStatus): Tone {
-  if (status === 'healthy') return { accent: colors.positive, soft: colors.positiveSoft, icon: 'shield-check-outline', badge: 'Sehat' };
-  if (status === 'watch') return { accent: colors.warning, soft: colors.warningSoft, icon: 'alert-circle-outline', badge: 'Perlu perhatian' };
-  if (status === 'wasteful') return { accent: colors.negative, soft: colors.negativeSoft, icon: 'trending-up', badge: 'Boros' };
-  return { accent: colors.info, soft: colors.infoSoft, icon: 'chart-timeline-variant', badge: 'Belum dinilai' };
+function toneFor(status: HealthStatus, palette: Palette): Tone {
+  if (status === 'healthy') return { accent: palette.positive, soft: palette.positiveSoft, icon: 'shield', badge: 'Sehat' };
+  if (status === 'watch') return { accent: palette.warning, soft: palette.warningSoft, icon: 'alert-circle', badge: 'Perlu perhatian' };
+  if (status === 'wasteful') return { accent: palette.negative, soft: palette.negativeSoft, icon: 'trending-up', badge: 'Boros' };
+  return { accent: palette.info, soft: palette.infoSoft, icon: 'activity', badge: 'Belum dinilai' };
 }
 
 export function InsightCard({ insights }: { insights: FinancialInsights }) {
+  const { palette } = useResolvedTheme();
   const metrics = useMetrics();
   const [showReason, setShowReason] = useState(false);
   const verdict = evaluateHealth(insights);
-  const tone = toneFor(verdict.status);
+  const tone = toneFor(verdict.status, palette);
 
   return (
-    <View>
-    <Card style={{ gap: spacing.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}>
-        <View style={{ width: metrics.iconTile, height: metrics.iconTile, borderRadius: radius.md, borderCurve: 'continuous', backgroundColor: tone.soft, alignItems: 'center', justifyContent: 'center' }}>
-          <MaterialCommunityIcons name={tone.icon} size={22} color={tone.accent} />
+    <Card compact style={{ gap: spacing.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+        <View
+          style={{
+            width: metrics.iconTile,
+            height: metrics.iconTile,
+            borderRadius: radius.sm,
+            borderCurve: 'continuous',
+            backgroundColor: tone.soft,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <AppIcon name={tone.icon} size={18} color={tone.accent} />
         </View>
-        <View style={{ flex: 1, gap: 3 }}>
-          <AppText variant="caption" style={{ color: tone.accent, letterSpacing: 0.5, textTransform: 'uppercase' }}>{tone.badge}</AppText>
-          <AppText variant="section">{verdict.headline}</AppText>
+        <View style={{ flex: 1, gap: 1 }}>
+          <AppText variant="micro" style={{ color: tone.accent, letterSpacing: 0.6, textTransform: 'uppercase' }}>
+            {tone.badge}
+          </AppText>
+          <AppText variant="headline">{verdict.headline}</AppText>
         </View>
         {verdict.score !== null ? (
           <View style={{ alignItems: 'flex-end' }}>
-            <AppText style={{ fontSize: 30, lineHeight: 34, fontFamily: font.bold, color: tone.accent, fontVariant: ['tabular-nums'] }}>{verdict.score}</AppText>
-            <AppText variant="micro">dari 100</AppText>
+            <AppText style={{ fontSize: 24, lineHeight: 28, fontFamily: font.bold, color: tone.accent, fontVariant: ['tabular-nums'] }}>
+              {verdict.score}
+            </AppText>
+            <AppText variant="micro">/100</AppText>
           </View>
         ) : null}
       </View>
 
-      <AppText variant="subhead">{verdict.detail}</AppText>
+      <AppText variant="caption" style={{ color: palette.textSecondary }}>
+        {verdict.detail}
+      </AppText>
 
       {verdict.components.length ? (
-        <>
+        <View>
           <PressableScale
             accessibilityRole="button"
             accessibilityState={{ expanded: showReason }}
             accessibilityLabel={showReason ? 'Sembunyikan alasan penilaian' : 'Lihat alasan penilaian'}
             scaleTo={0.98}
             onPress={() => setShowReason((current) => !current)}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 32 }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing.xxs,
+              minHeight: 30,
+              borderRadius: radius.xs,
+            }}
           >
-            <AppText variant="subhead" style={{ color: colors.accent, fontFamily: font.semibold }}>
+            <AppText variant="caption" style={{ color: palette.accentPrimary, fontFamily: font.semibold }}>
               {showReason ? 'Tutup rincian' : 'Kenapa begini?'}
             </AppText>
-            <MaterialCommunityIcons name={showReason ? 'chevron-up' : 'chevron-down'} size={18} color={colors.accent} />
+            <AnimatedChevron open={showReason} size={15} color={palette.accentPrimary} />
           </PressableScale>
 
-          {showReason ? (
-            <View style={{ gap: spacing.md, paddingTop: spacing.xs, borderTopWidth: 1, borderTopColor: colors.separator }}>
+          <CollapsibleContent open={showReason}>
+            <View
+              style={{
+                gap: spacing.sm,
+                marginTop: spacing.xs,
+                paddingTop: spacing.sm,
+                borderTopWidth: 1,
+                borderTopColor: palette.borderSubtle,
+              }}
+            >
               {verdict.components.map((component) => (
-                <View key={component.key} style={{ gap: spacing.xs }}>
+                <View key={component.key} style={{ gap: 4 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-                    <AppText variant="subhead" style={{ flex: 1, color: colors.label, fontFamily: font.semibold }}>{component.label}</AppText>
+                    <AppText variant="caption" style={{ flex: 1, color: palette.textPrimary, fontFamily: font.semibold }}>
+                      {component.label}
+                    </AppText>
                     <AppText variant="micro">bobot {component.weight}</AppText>
                   </View>
-                  <ProgressBar progress={component.score} color={tone.accent} label={component.label} height={5} />
-                  <AppText variant="caption">{component.detail}</AppText>
+                  <ProgressBar progress={component.score} color={tone.accent} label={component.label} height={4} />
+                  <AppText variant="micro">{component.detail}</AppText>
                 </View>
               ))}
               <AppText variant="micro">Komponen tanpa data tidak ikut dihitung, bukan dianggap nol.</AppText>
             </View>
-          ) : null}
-        </>
+          </CollapsibleContent>
+        </View>
       ) : null}
     </Card>
-    </View>
   );
 }

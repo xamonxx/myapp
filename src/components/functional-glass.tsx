@@ -1,8 +1,8 @@
 import { BlurView } from 'expo-blur';
 import type { PropsWithChildren } from 'react';
-import { Platform, StyleSheet, useColorScheme, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
-import { colors, material, radius } from '@/theme';
+import { material, radius, useResolvedTheme } from '@/theme';
 import { useBlurTarget } from './blur-target';
 
 type FunctionalGlassProps = PropsWithChildren<Omit<ViewProps, 'style'> & {
@@ -19,8 +19,8 @@ type FunctionalGlassProps = PropsWithChildren<Omit<ViewProps, 'style'> & {
 const androidCanBlur = Platform.OS === 'android' && typeof Platform.Version === 'number' && Platform.Version >= 31;
 
 export function FunctionalGlass({ children, style, strength = 'regular', interactive = false, blur = false, opaque = false, ...props }: FunctionalGlassProps) {
-  // Berlangganan tema agar isian glass ikut berganti saat mode sistem berubah.
-  const dark = useColorScheme() === 'dark';
+  // Berlangganan tema agar isian glass ikut berganti saat mode tema berubah.
+  const { dark, colors } = useResolvedTheme();
   const target = useBlurTarget();
   void interactive;
 
@@ -34,8 +34,7 @@ export function FunctionalGlass({ children, style, strength = 'regular', interac
 
   const highlight = (
     <View
-      pointerEvents="none"
-      style={{ position: 'absolute', top: 0, left: radius.sm, right: radius.sm, height: 1, backgroundColor: colors.edgeLight }}
+      style={{ position: 'absolute', top: 0, left: radius.sm, right: radius.sm, height: 1, pointerEvents: 'none', backgroundColor: colors.edgeLight }}
     />
   );
 
@@ -59,7 +58,7 @@ export function FunctionalGlass({ children, style, strength = 'regular', interac
         {...props}
       >
         {/* Scrim tipis di atas blur agar label tetap terbaca di atas konten apa pun. */}
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: strength === 'clear' ? colors.glassScrimClear : colors.glassScrim }]} />
+        <View style={[StyleSheet.absoluteFill, { pointerEvents: 'none', backgroundColor: strength === 'clear' ? colors.glassScrimClear : colors.glassScrim }]} />
         {children}
         {highlight}
       </BlurView>

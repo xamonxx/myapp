@@ -1,85 +1,92 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState } from 'react';
-import { ScrollView, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, TextInput, type TextInputProps, type TextStyle, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
-import { colors, font, radius, spacing, type } from '@/theme';
-import type { Glyph } from '@/theme/icons';
+import { font, radius, spacing, type, useResolvedTheme, type Palette } from '@/theme';
+import { uiIcons, type Glyph } from '@/theme/icons';
+import { SPRING_SNAPPY, SPRING_TACTILE, TIMING_FAST } from '@/theme/motion';
 import { useMetrics } from '@/theme/responsive';
-import { clampAmountInput, formatCompactMoney, formatMoney, formatMoneyInput, MAX_AMOUNT, MAX_AMOUNT_DIGITS } from '@/utils/currency';
+import {
+  formatCompactMoney,
+  formatMoney,
+  formatMoneyInput,
+  MAX_AMOUNT,
+  MAX_AMOUNT_DIGITS,
+  nextMoneyDigits,
+} from '@/utils/currency';
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { FieldLabel, FieldSurface, FIELD_LABEL_GAP } from './form-field';
 import { PressableScale } from './pressable-scale';
 
-/** Nominal siap pakai, misalnya "LUNAS" atau "Seperti terakhir". */
 export type AmountShortcut = { label: string; value: number };
 
-/** Lebar terkecil area angka, cukup untuk "0" beserta caret-nya. */
 const MIN_FIELD = 36;
-/** Ruang di ujung angka supaya caret punya tempat berdiri. */
 const CARET_ROOM = 8;
+
+const webInputReset: TextStyle | null =
+  Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : null;
 
 type MoneyInputProps = Omit<TextInputProps, 'value' | 'onChangeText'> & {
   value: string;
+  allowZero?: boolean;
   onChangeText: (value: string) => void;
-  /** Ditulis di sini, bukan diulang oleh tiap layar formulir. */
   label?: string;
-  /** Pintasan nominal, dirender menempel di dasar field. */
   shortcuts?: AmountShortcut[];
-  /** Pesan galat dari layar, misalnya "Melebihi sisa utang". */
   error?: string | null;
-  /** Keterangan tambahan saat tidak ada galat. */
   hint?: string;
 };
 
-/**
- * `TextInput` tidak punya `adjustsFontSizeToFit`, jadi penyusutannya dihitung
- * dari panjang teks yang benar-benar tampil (sudah ada pemisah ribuan). Tanpa
- * ini, nominal ratusan juta akan terpotong di tengah field.
- */
 function fitScale(displayLength: number) {
-  if (displayLength > 15) return 0.66;
-  if (displayLength > 12) return 0.78;
-  if (displayLength > 9) return 0.9;
+  if (displayLength > 15) return 0.78;
+  if (displayLength > 12) return 0.88;
   return 1;
 }
 
-/**
- * Perkiraan lebar teks, sengaja dibuat sedikit berlebih.
- *
- * Ini dipakai selama hasil ukur untuk teks yang sedang tampil belum tersedia,
- * yaitu tepat pada frame ketika pengguna menekan satu angka baru. Karena itu ia
- * harus menjadi batas atas: kalau kurang, box-nya lebih sempit daripada isinya
- * dan angkanya terpotong di sisi kiri. Angka Geist Bold beradvance sekitar
- * 0,6 em dan titik pemisah sekitar 0,26 em; keduanya dibulatkan ke atas.
- */
 function estimateWidth(text: string, fontSize: number) {
   let width = 0;
   for (const character of text) width += character === '.' ? fontSize * 0.34 : fontSize * 0.62;
   return Math.ceil(width);
 }
 
-/**
- * Satu baris umpan balik di bawah angka, dengan urutan kepentingan yang tetap:
- * galat lebih dulu, lalu peringatan batas, lalu pembacaan ringkas.
- *
- * Pembacaan ringkas ("Rp 1,2 M") ada karena deretan digit panjang sulit dibaca
- * sekilas — mudah sekali salah satu digit dan tidak sadar sampai tersimpan.
- * Baru muncul dari satu juta ke atas; di bawah itu ia hanya mengulang angka
- * yang sudah terbaca jelas.
- */
-function buildFeedback({ amount, digits, error, hint }: { amount: number; digits: number; error?: string | null; hint?: string }) {
-  if (error) return { text: error, tint: colors.negative, icon: 'alert-circle-outline' as Glyph };
+function buildBottomFeedback({
+  digits,
+  error,
+  hint,
+  palette,
+}: {
+  digits: number;
+  error?: string | null;
+  hint?: string;
+  palette: Palette;
+}) {
+  if (error) return { text: error, tint: palette.negative, icon: 'alert-circle' as Glyph };
   if (digits >= MAX_AMOUNT_DIGITS) {
-    return { text: `Batas nominal ${formatMoney(MAX_AMOUNT)}.`, tint: colors.warning, icon: 'information-outline' as Glyph };
+    return { text: `Batas nominal ${formatMoney(MAX_AMOUNT)}.`, tint: palette.warning, icon: 'info' as Glyph };
   }
-  if (amount >= 1_000_000) {
-    return { text: formatCompactMoney(amount), tint: colors.textSecondary, icon: 'equal' as Glyph };
-  }
-  if (hint) return { text: hint, tint: colors.textSecondary, icon: 'information-outline' as Glyph };
+  if (hint) return { text: hint, tint: palette.textSecondary, icon: 'info' as Glyph };
   return null;
 }
 
-function ShortcutChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+const ShortcutChip = memo(function ShortcutChip({
+  label,
+  amountValue,
+  active,
+  onSelect,
+}: {
+  label: string;
+  amountValue: number;
+  active: boolean;
+  onSelect: (value: number) => void;
+}) {
+  const { palette } = useResolvedTheme();
+
   return (
     <PressableScale
       accessibilityRole="button"
@@ -87,128 +94,319 @@ function ShortcutChip({ label, active, onPress }: { label: string; active: boole
       accessibilityLabel={`Isi nominal ${label}`}
       haptic="light"
       scaleTo={0.94}
-      dimTo={0.7}
-      // Tinggi terlihat 34, area sentuh 50 lewat hitSlop. Chip setinggi 44 tepat
-      // di bawah field nominal akan mengembalikan bulk yang baru saja dipangkas.
-      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-      onPress={onPress}
+      dimTo={0.78}
+      hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+      onPress={() => onSelect(amountValue)}
       style={{
-        minHeight: 34,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.sm,
-        borderRadius: radius.sm,
+        minHeight: 26,
+        borderRadius: radius.full,
         borderCurve: 'continuous',
-        backgroundColor: active ? colors.accentPrimary : colors.surfaceSelected,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: active ? palette.accentPrimary : palette.borderSubtle,
       }}
     >
-      <AppText variant="caption" numberOfLines={1} style={{ color: active ? colors.onAccent : colors.accentPrimary, fontFamily: font.semibold }}>
-        {label}
-      </AppText>
+      {active ? (
+        <View
+          style={{
+            minHeight: 24,
+            justifyContent: 'center',
+            paddingHorizontal: spacing.sm,
+            backgroundColor: palette.accentPrimary,
+          }}
+        >
+          <AppText
+            variant="micro"
+            numberOfLines={1}
+            style={{ color: palette.onAccent, fontFamily: font.semibold, fontVariant: ['tabular-nums'] }}
+          >
+            {label}
+          </AppText>
+        </View>
+      ) : (
+        <View
+          style={{
+            minHeight: 24,
+            justifyContent: 'center',
+            paddingHorizontal: spacing.sm,
+            backgroundColor: palette.surfaceSecondary,
+          }}
+        >
+          <AppText
+            variant="micro"
+            numberOfLines={1}
+            style={{ color: palette.textSecondary, fontFamily: font.semibold, fontVariant: ['tabular-nums'] }}
+          >
+            {label}
+          </AppText>
+        </View>
+      )}
     </PressableScale>
   );
-}
+});
 
-/**
- * Nominal tetap jadi fokus visual formulir (DESIGN.md §6), tapi ukurannya
- * diturunkan dari skala hero Ringkasan ke skala field: dengan 98 px tinggi dan
- * angka 42 px, satu field ini memakan seperempat layar 360 dp.
- *
- * "Rp" dan angkanya dipusatkan sebagai satu grup. Itu tidak bisa dicapai dengan
- * `flex: 1` plus `textAlign: center` — input akan memakan seluruh sisa baris
- * sehingga "Rp" terdorong ke tepi kiri, jauh dari angkanya, dan saat field
- * kosong caret berkedip sendirian di tepi kanan. Karena `TextInput` tidak bisa
- * menyusut ke lebar isinya, lebar itu diukur lebih dulu oleh teks bayangan.
- */
-export function MoneyInput({ value, onChangeText, label, shortcuts, error, hint, ...props }: MoneyInputProps) {
+export function MoneyInput({
+  value,
+  allowZero = false,
+  onChangeText,
+  label,
+  shortcuts,
+  error,
+  hint,
+  onFocus,
+  onBlur,
+  style,
+  ...props
+}: MoneyInputProps) {
+  const { dark, palette } = useResolvedTheme();
   const metrics = useMetrics();
-  const display = formatMoneyInput(value);
+  const inputRef = useRef<TextInput>(null);
+  const [focused, setFocused] = useState(false);
+  const display = allowZero && value === '0' ? '0' : formatMoneyInput(value);
   const fontSize = Math.round(metrics.moneyFieldFontSize * fitScale(display.length));
   const current = Number(value || '0');
+  const hasAmount = display !== '';
   const usable = shortcuts?.filter((item) => Number.isSafeInteger(item.value) && item.value > 0) ?? [];
-  // Hasil ukur disimpan bersama teks yang diukur. Menyimpan angkanya saja
-  // membuat box memakai lebar teks sebelumnya pada frame pertama setelah satu
-  // digit ditambahkan — box tertinggal satu karakter dari isinya, dan angkanya
-  // terpotong di sisi kiri sepanjang pengetikan.
   const [probe, setProbe] = useState({ text: '', width: 0 });
   const probed = display || '0';
   const measured = probe.text === probed ? probe.width : 0;
 
+  const pulse = useSharedValue(1);
+
+  useEffect(() => {
+    if (!focused) pulse.set(withSpring(1, SPRING_SNAPPY));
+  }, [focused, pulse]);
+
+  const amountPulseStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulse.get() }],
+  }));
+
+  const selectShortcut = useCallback(
+    (nextValue: number) => {
+      onChangeText(String(nextValue));
+      pulse.set(withSequence(withTiming(0.97, TIMING_FAST), withSpring(1, SPRING_TACTILE)));
+    },
+    [onChangeText, pulse],
+  );
+
+  const focusInput = useCallback(() => {
+    if (props.editable === false) return;
+    inputRef.current?.focus();
+  }, [props.editable]);
+
   const numberStyle = {
     fontSize,
-    lineHeight: Math.round(fontSize * 1.16),
-    letterSpacing: -0.8,
+    lineHeight: Math.round(fontSize * 1.2),
+    letterSpacing: -0.45,
   } as const;
 
-  // MIN_FIELD menjaga field kosong tetap punya ruang untuk "0" dan caret-nya.
   const estimated = estimateWidth(probed, fontSize);
   const numberWidth = Math.max(measured, estimated, MIN_FIELD) + CARET_ROOM;
+  const compactBadge = !error && current >= 1_000_000 ? formatCompactMoney(current) : null;
+  const feedback = buildBottomFeedback({ digits: value.length, error, hint, palette });
 
-  const feedback = buildFeedback({ amount: current, digits: value.length, error, hint });
+  const badgeFill: readonly [string, string] = error
+    ? [palette.negativeSoft, palette.negativeSoft]
+    : focused
+      ? [palette.surfacePressed, palette.surfaceSecondary]
+      : [palette.surfaceSecondary, palette.surfaceSecondary];
+
+  const badgeBorder = error
+    ? palette.negative
+    : focused
+      ? palette.borderStrong
+      : palette.borderSubtle;
 
   const field = (
-    <FieldSurface>
-      <View style={{ minHeight: 68, justifyContent: 'center', paddingHorizontal: spacing.md }}>
-        {/*
-          Pengukur harus hidup di sini, bukan di dalam pembungkus input.
-          Elemen absolute mengambil lebar tersedia dari containing block-nya; di
-          dalam pembungkus yang lebarnya justru ditentukan hasil ukur, ruang yang
-          tersedia mulai dari nol dan tidak pernah bisa tumbuh — teks terpotong,
-          hasil ukur tetap nol, dan field-nya mengkerut jadi tidak bisa diketik.
-          Di sini induknya selebar field, jadi teks terukur pada lebar aslinya.
-        */}
+    <FieldSurface focused={focused} error={Boolean(error)}>
+      <View
+        style={{
+          minHeight: metrics.inputHeight + 2,
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: spacing.sm + 2,
+          gap: spacing.xs + 2,
+        }}
+      >
         <Text
           accessible={false}
           importantForAccessibility="no-hide-descendants"
           numberOfLines={1}
-          onLayout={(event) => setProbe({ text: probed, width: event.nativeEvent.layout.width })}
-          style={[type.financialHero, numberStyle, { position: 'absolute', left: 0, top: 0, opacity: 0 }]}
+          onLayout={(event) => {
+            const nextWidth = event.nativeEvent.layout.width;
+            if (nextWidth > estimated && (probe.text !== probed || Math.abs(probe.width - nextWidth) >= 1)) {
+              setProbe({ text: probed, width: nextWidth });
+            }
+          }}
+          style={[type.money, numberStyle, { fontFamily: font.bold, position: 'absolute', left: 0, top: 0, opacity: 0 }]}
         >
-          {/* Placeholder ikut diukur supaya field kosong tidak mengkerut. */}
           {probed}
         </Text>
 
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: spacing.xs }}>
-          <AppText variant="headline" style={{ color: colors.accentPrimary }}>Rp</AppText>
-          <TextInput
-            accessibilityLabel={label ?? 'Nominal'}
-            keyboardType="number-pad"
-            placeholder="0"
-            placeholderTextColor={colors.textTertiary}
-            selectionColor={colors.accentPrimary}
-            numberOfLines={1}
-            style={[type.financialHero, numberStyle, { width: numberWidth, maxWidth: '100%', padding: 0, color: colors.textPrimary, textAlign: 'center' }]}
-            value={display}
-            // Pembersihan dilakukan di sini, bukan di tiap layar: nilai di luar
-            // batas tidak pernah sempat sampai ke state mana pun.
-            onChangeText={(text) => onChangeText(clampAmountInput(text))}
-            {...props}
+        {/* Compact inline Rp prefix badge */}
+        <Pressable accessible={false} focusable={false} onPress={focusInput}>
+          <View
+            style={{
+              paddingHorizontal: 7,
+              paddingVertical: 2.5,
+              borderRadius: 7,
+              borderCurve: 'continuous',
+              borderWidth: 1,
+              borderColor: badgeBorder,
+              backgroundColor: badgeFill[0],
+            }}
+          >
+            <AppText
+              variant="micro"
+              style={{
+                fontSize: 11,
+                lineHeight: 14,
+                color: error ? palette.negative : palette.textPrimary,
+                fontFamily: font.bold,
+                letterSpacing: 0.1,
+              }}
+            >
+              Rp
+            </AppText>
+          </View>
+        </Pressable>
+
+        {/* Left-aligned compact numeric input + full-width click target */}
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' }}>
+          <Animated.View style={[{ maxWidth: '100%', justifyContent: 'center' }, amountPulseStyle]}>
+            <TextInput
+              ref={inputRef}
+              accessibilityLabel={label ?? 'Nominal'}
+              keyboardType="number-pad"
+              inputMode="numeric"
+              placeholder="0"
+              placeholderTextColor={palette.textTertiary}
+              selectionColor={palette.accentPrimary}
+              onFocus={(event) => {
+                setFocused(true);
+                onFocus?.(event);
+              }}
+              onBlur={(event) => {
+                setFocused(false);
+                onBlur?.(event);
+              }}
+              value={display}
+              onChangeText={(text) => onChangeText(nextMoneyDigits(value, text, allowZero))}
+              {...props}
+              style={[
+                type.money,
+                numberStyle,
+                webInputReset,
+                style,
+                {
+                  fontFamily: font.semibold,
+                  width: numberWidth,
+                  maxWidth: '100%',
+                  minHeight: metrics.inputHeight,
+                  padding: 0,
+                  color: hasAmount ? palette.textPrimary : palette.textTertiary,
+                  textAlign: 'left',
+                },
+              ]}
+            />
+          </Animated.View>
+          <Pressable
+            accessible={false}
+            focusable={false}
+            onPress={focusInput}
+            style={{ flex: 1, alignSelf: 'stretch', minHeight: metrics.inputHeight }}
           />
         </View>
+
+        {/* Compact inline abbreviated value (e.g. Rp 1,2 M) — tanpa reflow animasi */}
+        {compactBadge ? (
+          <View
+            style={{
+              paddingHorizontal: 7,
+              paddingVertical: 2,
+              borderRadius: radius.full,
+              backgroundColor: palette.surfaceSecondary,
+              borderWidth: 1,
+              borderColor: palette.borderSubtle,
+            }}
+          >
+            <AppText
+              variant="micro"
+              numberOfLines={1}
+              style={{
+                fontSize: 10.5,
+                lineHeight: 14,
+                color: palette.textSecondary,
+                fontFamily: font.semibold,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {compactBadge}
+            </AppText>
+          </View>
+        ) : null}
+
+        {hasAmount && props.editable !== false ? (
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Kosongkan nominal"
+            scaleTo={0.86}
+            hitSlop={8}
+            onPress={() => onChangeText('')}
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: radius.full,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: dark ? 'rgba(255, 255, 255, 0.08)' : palette.surfaceSecondary,
+            }}
+          >
+            <AppIcon name={uiIcons.clearField} size={13} color={palette.textSecondary} />
+          </PressableScale>
+        ) : null}
       </View>
 
       {feedback ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, paddingHorizontal: spacing.md, paddingBottom: spacing.sm }}>
-          <MaterialCommunityIcons name={feedback.icon} size={13} color={feedback.tint} />
-          <AppText variant="caption" numberOfLines={2} style={{ flex: 1, color: feedback.tint }}>{feedback.text}</AppText>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.xxs,
+            paddingHorizontal: spacing.sm + 2,
+            paddingBottom: spacing.xs + 2,
+          }}
+        >
+          <AppIcon name={feedback.icon} size={12} color={feedback.tint} />
+          <AppText variant="caption" numberOfLines={2} style={{ flex: 1, color: feedback.tint }}>
+            {feedback.text}
+          </AppText>
         </View>
       ) : null}
 
       {usable.length ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: colors.borderSubtle }}>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: palette.borderSubtle,
+            backgroundColor: dark ? 'rgba(255, 255, 255, 0.02)' : 'rgba(9, 9, 11, 0.015)',
+          }}
+        >
           <ScrollView
             horizontal
             bounces={false}
             overScrollMode="never"
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }}
+            contentContainerStyle={{ gap: spacing.xs, paddingHorizontal: spacing.sm, paddingVertical: 6 }}
           >
             {usable.map((item) => (
               <ShortcutChip
                 key={`${item.label}-${item.value}`}
                 label={item.label}
+                amountValue={item.value}
                 active={current === item.value}
-                onPress={() => onChangeText(String(item.value))}
+                onSelect={selectShortcut}
               />
             ))}
           </ScrollView>
@@ -220,7 +418,7 @@ export function MoneyInput({ value, onChangeText, label, shortcuts, error, hint,
   if (!label) return field;
   return (
     <View style={{ gap: FIELD_LABEL_GAP }}>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel active={focused && !error}>{label}</FieldLabel>
       {field}
     </View>
   );

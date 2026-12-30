@@ -1,24 +1,41 @@
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { colors, radius, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { useMetrics } from '@/theme/responsive';
 import { ScreenScaffold } from './screen-scaffold';
-
-function Shimmer({ width, height, radius: corner, delay }: { width: `${number}%`; height: number; radius: number; delay: number }) {
-  return <View style={{ width, height, borderRadius: corner, backgroundColor: colors.separator, marginTop: delay ? spacing.md : 0, opacity: 0.62 }} />;
-}
+import { Skeleton } from './ui/skeleton';
 
 export function LoadingSkeleton() {
   const metrics = useMetrics();
   return (
     <ScreenScaffold>
-      <SafeAreaView edges={['top']} accessibilityLabel="Memuat" style={{ flex: 1, padding: metrics.gutter, gap: spacing.lg }}>
-        <Shimmer width="38%" height={14} radius={radius.xs} delay={0} />
-        <Shimmer width="78%" height={40} radius={radius.sm} delay={1} />
-        <View style={{ height: spacing.sm }} />
-        <Shimmer width="100%" height={168} radius={metrics.cardRadius} delay={0} />
-        <Shimmer width="100%" height={120} radius={metrics.cardRadius} delay={1} />
+      <SafeAreaView
+        edges={['top']}
+        accessibilityLabel="Memuat"
+        style={{
+          flex: 1,
+          padding: metrics.gutter,
+          gap: spacing.md,
+          width: '100%',
+          maxWidth: metrics.contentMaxWidth,
+          alignSelf: 'center',
+        }}
+      >
+        <View style={{ gap: spacing.xs }}>
+          <Skeleton width="28%" height={12} borderRadius={6} delay={0} />
+          <Skeleton width="56%" height={26} borderRadius={8} delay={1} />
+        </View>
+        <Skeleton width="100%" height={140} borderRadius={metrics.cardRadius} delay={1} />
+        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Skeleton width="100%" height={84} borderRadius={metrics.compactRadius} delay={2} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Skeleton width="100%" height={84} borderRadius={metrics.compactRadius} delay={3} />
+          </View>
+        </View>
+        <Skeleton width="100%" height={176} borderRadius={metrics.cardRadius} delay={2} />
       </SafeAreaView>
     </ScreenScaffold>
   );

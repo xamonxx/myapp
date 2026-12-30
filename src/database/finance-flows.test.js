@@ -1,7 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 
+import { runAgentActions } from '@/ai/agent-action-runner';
 import { migrateDatabase } from './migrations';
-import { FinanceRepository } from './repository';
+import { FinanceRepository, validateBackup } from './repository';
+import dummyBackup from '../../arus-dummy-data.json';
+import { evaluateHealth } from '@/utils/insights';
 import { isoDaysAgo, todayIso } from '@/utils/date';
 
 jest.mock('expo-crypto', () => {
@@ -64,6 +67,31 @@ describe('penerima dan transfer eksternal', () => {
     [category] = await repository.listCategories('EXPENSE');
   });
   afterEach(() => db.close());
+
+  it('membatalkan seluruh aksi AI bila saldo habis dan aman dicoba ulang', async () => {
+    const expense = { type: 'create_transaction', transactionType: 'EXPENSE', accountId: source.id, categoryId: category.id, date, amount: 600_000 };
+    await expect(runAgentActions(repository, [expense, expense])).rejects.toThrow('tidak mencukupi');
+    expect(await repository.listTransactions()).toHaveLength(0);
+    expect((await repository.getAccount(source.id)).balance).toBe(1_000_000);
+    await expect(runAgentActions(repository, [expense, { ...expense, amount: 100_000 }])).resolves.toBe(2);
+    expect((await repository.getAccount(source.id)).balance).toBe(300_000);
+  });
+
+  it('menolak backup dengan catatan yang tidak cocok tanpa mengubah saldo saat ini', async () => {
+    for (const mutate of [
+      (data) => { data.transactions[0].date = '2026-02-31'; },
+      (data) => { data.transactions[0].transaction_kind = 'UNKNOWN'; },
+      (data) => { data.debt_payments[0].amount += 1; },
+      (data) => { data.savings_contributions[0].amount += 1; },
+      (data) => { data.transactions.find((t) => t.transaction_kind === 'TRANSFER_IN').amount += 1; },
+      (data) => { data.transactions = data.transactions.filter((t) => t.transaction_kind !== 'TRANSFER_OUT'); },
+    ]) {
+      const copy = JSON.parse(JSON.stringify(dummyBackup));
+      mutate(copy.data);
+      await expect(repository.replaceFromBackup(copy)).rejects.toThrow();
+      expect((await repository.getAccount(source.id)).balance).toBe(1_000_000);
+    }
+  });
 
   it('mencatat satu debit termasuk biaya, tanpa menambah saldo rekening penerima', async () => {
     const before = await repository.getDashboard();
@@ -698,5 +726,43 @@ describe('flow finansial utama', () => {
     );
     expect(await restored.getSetting('onboarding_complete')).toBe('true');
     restoredDatabase.close();
+  });
+
+  it('memulihkan arus-dummy-data.json dengan saldo BCA 4,5 juta dan data analisis lengkap', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 11, 30, 12, 0));
+    try {
+      validateBackup(dummyBackup);
+      await repository.replaceFromBackup(dummyBackup);
+
+      const accounts = await repository.listAccounts();
+      const bca = accounts.find((account) => account.name === 'BCA');
+      expect(bca?.balance).toBe(4_500_000);
+      expect(accounts.every((account) => account.balance >= 0)).toBe(true);
+
+      const [insights, series6B, series1B, heatmap, budgetHealth, debts, savings, recipients] = await Promise.all([
+        repository.getInsights(),
+        repository.getCashflowSeries('6B'),
+        repository.getCashflowSeries('1B'),
+        repository.getDailySpendingHeatmap('2026-12'),
+        repository.getBudgetHealth('2026-12-30'),
+        repository.listDebts(),
+        repository.listSavings(),
+        repository.listTransferRecipients(),
+      ]);
+
+      expect(insights.income).toBeGreaterThan(0);
+      expect(insights.expense).toBeGreaterThan(0);
+      expect(insights.previous).not.toBeNull();
+      expect(evaluateHealth(insights).score).not.toBeNull();
+      expect(series6B).toHaveLength(6);
+      expect(series1B).toHaveLength(30);
+      expect(heatmap.some((cell) => cell.amount > 0)).toBe(true);
+      expect(budgetHealth.status).toBe('estimated');
+      expect(debts.length).toBe(3);
+      expect(savings.length).toBe(3);
+      expect(recipients.length).toBe(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

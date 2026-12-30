@@ -1,10 +1,6 @@
 import { useMemo } from 'react';
 import { useWindowDimensions } from 'react-native';
 
-// Ukuran layout diturunkan dari lebar layar dan fontScale, bukan angka mati.
-// Tanpa ini, satu set konstanta harus melayani ponsel 360dp sampai tablet, dan
-// selalu ada yang korban.
-
 export type ScreenSize = 'compact' | 'regular' | 'large' | 'tablet';
 
 function screenSize(width: number): ScreenSize {
@@ -18,12 +14,6 @@ function pick<T>(size: ScreenSize, values: Record<ScreenSize, T>) {
   return values[size];
 }
 
-/**
- * Teks besar tidak perlu ikut membesar sebanyak teks isi. Helper ini membalik
- * penskalaan otomatis React Native lalu memasang batas sendiri, sehingga angka
- * hero tetap tumbuh saat pengguna menaikkan ukuran font sistem, tapi berhenti
- * sebelum merusak tata letak.
- */
 function boundedFontSize(base: number, fontScale: number, maxGrowth: number) {
   const safeScale = fontScale > 0 ? fontScale : 1;
   return Math.round((base * Math.min(safeScale, maxGrowth)) / safeScale);
@@ -35,6 +25,7 @@ export function useMetrics() {
   return useMemo(() => {
     const size = screenSize(width);
     const landscape = width > height;
+    const isWide = width >= 768;
 
     return {
       size,
@@ -43,52 +34,52 @@ export function useMetrics() {
       landscape,
       isCompact: size === 'compact',
       isTablet: size === 'tablet',
+      isWide,
 
-      // Jarak dari tepi layar ke konten.
-      gutter: pick(size, { compact: 16, regular: 20, large: 20, tablet: 24 }),
-      // Konten dipusatkan di layar lebar agar baris teks tidak terlalu panjang.
-      contentMaxWidth: 560,
-      /** Jarak antar section di satu layar. */
-      sectionGap: pick(size, { compact: 28, regular: 28, large: 32, tablet: 32 }),
+      // Jarak horizontal tepi layar — rapat namun bernapas.
+      gutter: pick(size, { compact: 14, regular: 16, large: 18, tablet: 24 }),
+      // Mobile fokus 1 kolom padat; Web/Tablet melebar ke 980px untuk Bento workspace.
+      contentMaxWidth: isWide ? 980 : 540,
+      /** Batas lebar form/sheet agar field input tidak terlalu melebar di layar desktop. */
+      formMaxWidth: 560,
+      /** Jarak antar section dipangkas dari 28–32px menjadi 16–20px agar compact. */
+      sectionGap: pick(size, { compact: 14, regular: 16, large: 18, tablet: 20 }),
 
-      cardRadius: pick(size, { compact: 22, regular: 22, large: 24, tablet: 24 }),
-      compactRadius: pick(size, { compact: 18, regular: 18, large: 20, tablet: 20 }),
-      sheetRadius: pick(size, { compact: 28, regular: 28, large: 32, tablet: 32 }),
-      cardPadding: pick(size, { compact: 18, regular: 20, large: 20, tablet: 20 }),
-      compactCardPadding: pick(size, { compact: 12, regular: 14, large: 14, tablet: 14 }),
+      cardRadius: pick(size, { compact: 12, regular: 14, large: 14, tablet: 16 }),
+      compactRadius: pick(size, { compact: 10, regular: 12, large: 12, tablet: 12 }),
+      sheetRadius: pick(size, { compact: 18, regular: 20, large: 20, tablet: 22 }),
+      cardPadding: pick(size, { compact: 14, regular: 15, large: 16, tablet: 18 }),
+      compactCardPadding: pick(size, { compact: 10, regular: 12, large: 12, tablet: 14 }),
 
-      // ---- Tinggi kontrol, semuanya di atas ambang sentuh 44pt ----
-      buttonHeight: 52,
-      inputHeight: 50,
-      controlHeight: 46,
+      // Tinggi kontrol compact & ramping namun tetap mudah disentuh (langsung atau via hitSlop).
+      buttonHeight: 44,
+      inputHeight: 42,
+      controlHeight: 36,
 
-      iconTile: pick(size, { compact: 40, regular: 40, large: 44, tablet: 44 }),
-      chartHeight: pick(size, { compact: 132, regular: 148, large: 162, tablet: 180 }),
+      iconTile: pick(size, { compact: 34, regular: 36, large: 38, tablet: 38 }),
+      chartHeight: pick(size, { compact: 180, regular: 196, large: 210, tablet: 236 }),
 
-      // Angka di dalam field input tidak boleh sebesar Saldo Utama di Ringkasan:
-      // field setinggi itu memakan seperempat layar dan mendorong CTA keluar dari
-      // jangkauan ibu jari.
       moneyFieldFontSize: boundedFontSize(
-        pick(size, { compact: 28, regular: 30, large: 32, tablet: 34 }),
+        pick(size, { compact: 18, regular: 19, large: 20, tablet: 21 }),
         fontScale,
-        1.15,
+        1.12,
       ),
       heroFontSize: boundedFontSize(
-        pick(size, { compact: 32, regular: 38, large: 42, tablet: 46 }),
+        pick(size, { compact: 28, regular: 32, large: 34, tablet: 38 }),
         fontScale,
         1.15,
       ),
       titleFontSize: boundedFontSize(
-        pick(size, { compact: 27, regular: 31, large: 34, tablet: 37 }),
+        pick(size, { compact: 22, regular: 24, large: 26, tablet: 28 }),
         fontScale,
         1.2,
       ),
       tabLabelSize: boundedFontSize(
-        pick(size, { compact: 10.5, regular: 11, large: 11.5, tablet: 12 }),
+        pick(size, { compact: 10, regular: 10.5, large: 11, tablet: 11.5 }),
         fontScale,
-        1.25,
+        1.2,
       ),
-      tabIconSize: pick(size, { compact: 22, regular: 23, large: 24, tablet: 25 }),
+      tabIconSize: pick(size, { compact: 19, regular: 20, large: 20, tablet: 21 }),
     };
   }, [width, height, fontScale]);
 }
